@@ -29,6 +29,7 @@ const width = 240;
 const height = 320;
 const edge = 12;
 const storageKey = 'live2d-layout';
+const refreshInterval = 60_000;
 let active = true;
 let inflight = false;
 let gesture: { id: number; x: number; y: number; left: number; top: number } | null = null;
@@ -51,12 +52,16 @@ function remember() {
 function hide() {
   modelCanvas.value?.stopVoice();
   hidden.value = true;
+  stopPolling();
   try { localStorage.setItem('live2d-hidden', 'true'); } catch { }
 }
 function restore() {
   hidden.value = false;
   ready.value = false;
   try { localStorage.removeItem('live2d-hidden'); } catch { }
+  clearHiddenRetry();
+  startPolling();
+  void refresh();
 }
 function reset() {
   scale.value = 1;
@@ -117,21 +122,34 @@ async function refresh() {
   try {
     const result = await live2dApi.display();
     if (active) {
+      clearHiddenRetry();
       if (display.value?.modelId !== result.modelId || display.value.enabled !== result.enabled) { failedModel.value = ''; ready.value = false; }
       display.value = result;
       // 功能关闭后停止 60s 空转轮询。唤醒路径：保存设置的那个窗口由
       // live2d-updated 事件立即唤醒；其它窗口在切回前台（visibilitychange）
       // 或跨过桌面断点时刷新。
-      if (result.enabled) startPolling(); else stopPolling();
+      if (result.enabled && !hidden.value) startPolling(); else stopPolling();
     }
   } catch (error) {
-    if (active) { display.value = null; console.error('Live2D display settings failed to load', error); }
+    if (active) {
+      if (!hidden.value) display.value = null;
+      else if (!display.value && !hiddenRetryUsed) {
+        hiddenRetryUsed = true;
+        hiddenRetry = window.setTimeout(() => {
+          hiddenRetry = undefined;
+          void refresh();
+        }, refreshInterval);
+      }
+      console.error('Live2D display settings failed to load', error);
+    }
   } finally { inflight = false; }
 }
 let poll: number | undefined;
-function startPolling() { poll ??= window.setInterval(() => { void refresh(); }, 60000); }
+let hiddenRetry: number | undefined;
+let hiddenRetryUsed = false;
+function startPolling() { poll ??= window.setInterval(() => { void refresh(); }, refreshInterval); }
 function stopPolling() { if (poll !== undefined) { window.clearInterval(poll); poll = undefined; } }
-startPolling();
+function clearHiddenRetry() { if (hiddenRetry !== undefined) { window.clearTimeout(hiddenRetry); hiddenRetry = undefined; } }
 const visibility = () => { if (!document.hidden) void refresh(); };
 const screenChanged = () => {
   desktop.value = desktopQuery.matches;
@@ -148,6 +166,7 @@ onMounted(() => {
       x.value = stored.x; y.value = stored.y; scale.value = stored.scale;
     }
   } catch { }
+  if (!hidden.value) startPolling();
   clamp(); void refresh();
 });
 window.addEventListener('resize', clamp);
@@ -157,6 +176,7 @@ document.addEventListener('visibilitychange', visibility);
 onBeforeUnmount(() => {
   active = false;
   stopPolling();
+  clearHiddenRetry();
   window.removeEventListener('resize', clamp);
   desktopQuery.removeEventListener('change', screenChanged);
   window.removeEventListener('live2d-updated', refresh);
