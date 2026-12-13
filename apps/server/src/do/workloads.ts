@@ -61,7 +61,15 @@ export class Workloads {
     const run = async () => {
       if (url.pathname === '/live2d') {
         const writes: Array<{ key: string; bytes: Uint8Array<ArrayBuffer> | string; contentType: string }> = [];
-        const bucket = new Proxy(this.env.BUCKET, { get: (target, name) => name === 'put' ? async (key: string, bytes: Uint8Array<ArrayBuffer> | string, options: R2PutOptions) => { writes.push({ key, bytes, contentType: options.httpMetadata && typeof options.httpMetadata === 'object' && 'contentType' in options.httpMetadata ? options.httpMetadata.contentType ?? '' : '' }); return null; } : typeof target[name as keyof R2Bucket] === 'function' ? (target[name as keyof R2Bucket] as Function).bind(target) : target[name as keyof R2Bucket] });
+        const bucket = new Proxy(this.env.BUCKET, { get: (target, name) => {
+          if (name === 'put') return async (key: string, bytes: Uint8Array<ArrayBuffer> | string, options: R2PutOptions) => {
+            const metadata = options.httpMetadata;
+            writes.push({ key, bytes, contentType: metadata && 'contentType' in metadata ? metadata.contentType ?? '' : '' });
+            return null;
+          };
+          const value = target[name as keyof R2Bucket];
+          return typeof value === 'function' ? value.bind(target) : value;
+        } });
         const env = localBindings(this.env);
         env.BUCKET = bucket;
         const info = await uploadModel(env, url.searchParams.get('name') || '', bytes);

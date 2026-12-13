@@ -92,7 +92,9 @@ async function* inflateRows(data: Uint8Array[], rowLength: number, height: numbe
       }
       yield row;
     }
-    while (await next()) {}
+    while (await next()) {
+      // Drain remaining output so the size limit and stream checksum are still checked.
+    }
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
