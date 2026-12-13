@@ -6,6 +6,7 @@ import { invalidateSettingsCache } from './../../src/core/settings-reader.ts';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqliteD1 } from '../../src/node/d1/sqlite.ts';
 import { runMigrationsForNode } from '../../src/node/migrate.ts';
+import worker from '../../src/index.ts';
 
 import { enqueueAiJob, processDueJobs, retryAiJob, cancelAiJob, backfillAiJobs } from '../../src/services/ai-jobs.ts';
 import { pauseWorkersAiToday, readWorkersAiQuota, resetWorkersAiQuota } from '../../src/services/ai-quota.ts';
@@ -33,6 +34,14 @@ function quotaError(): Error {
 
 function bindings(d1: SqliteD1, ai: unknown = AI): Bindings {
   return { AI: ai, DB: d1 } as unknown as Bindings;
+}
+
+function workloadBindings(d1: SqliteD1) {
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response());
+  const get = vi.fn(() => ({ fetch }));
+  const idFromName = vi.fn((name: string) => name);
+  const env = { ...bindings(d1), WORKLOADS: { get, idFromName } } as unknown as Bindings;
+  return { env, fetch, get, idFromName };
 }
 
 afterAll(() => d1.close());
@@ -105,6 +114,110 @@ describe('ai jobs queue', () => {
     const status = await d1.prepare('SELECT status FROM ai_jobs').first<{ status: string }>();
     expect(status!.status).toBe('cancelled');
     expect(await cancelAiJob(bindings(d1), row!.id)).toBe(false);
+  });
+});
+
+describe('AI dispatch through Workloads', () => {
+  const at = 1_800_000_000_000;
+
+  beforeEach(async () => {
+    await d1.prepare("INSERT INTO settings (key, locale, value, updated_at) VALUES ('texture_ai_translation', '', 'true', 0)").run();
+    invalidateSettingsCache();
+  });
+
+  it('dispatches from the minute cron only after an eligible job is enqueued', async () => {
+    const { env, fetch } = workloadBindings(d1);
+    const tasks: Promise<unknown>[] = [];
+    const context = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); } } as ExecutionContext;
+    const event = { cron: '* * * * *' } as ScheduledEvent;
+    await worker.scheduled(event, env, context);
+    await Promise.all(tasks.splice(0));
+    expect(fetch).not.toHaveBeenCalled();
+
+    await enqueueAiJob(env, 'translate_texture', 1);
+    await worker.scheduled(event, env, context);
+    await Promise.all(tasks);
+    expect(fetch.mock.calls).toEqual([['https://workload/ai-jobs', { method: 'POST' }]]);
+  });
+
+  it('skips an empty queue with a single indexed read', async () => {
+    const { env, idFromName, get, fetch } = workloadBindings(d1);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(at);
+    const prepare = vi.spyOn(d1, 'prepare');
+    try {
+      await processDueJobs(env);
+      expect(idFromName).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+      const queueQueries = prepare.mock.calls.map(([query]) => query).filter(query => /\bai_jobs\b/.test(query));
+      expect(queueQueries).toHaveLength(1);
+      expect(queueQueries[0]).toMatch(/^select\b/i);
+      const plan = await d1.prepare(`EXPLAIN QUERY PLAN ${queueQueries[0]}`)
+        .bind('translate_texture', 'pending', at, 'translate_texture', 'processing', at - 600_000, 1)
+        .all<{ detail: string }>();
+      const details = (plan.results ?? []).map(row => row.detail).join('\n');
+      expect(details).toMatch(/SEARCH ai_jobs USING COVERING INDEX ai_jobs_kind_status_due_idx/);
+      expect(details).toMatch(/SEARCH ai_jobs USING INDEX ai_jobs_processing_idx/);
+      expect(details).not.toContain('SCAN ai_jobs');
+    } finally {
+      prepare.mockRestore();
+      clock.mockRestore();
+    }
+  });
+
+  it('ignores future, recently processing, terminal and disabled kinds', async () => {
+    const { env, idFromName } = workloadBindings(d1);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(at);
+    try {
+      await enqueueAiJob(env, 'moderate_texture_name', 1);
+      for (const id of [2, 3, 4, 5, 6]) await enqueueAiJob(env, 'translate_texture', id);
+      await d1.prepare("UPDATE ai_jobs SET next_run_at = ? WHERE tid = 2").bind(at + 1).run();
+      await d1.prepare("UPDATE ai_jobs SET status = 'processing', updated_at = ? WHERE tid = 3").bind(at - 599_999).run();
+      await d1.prepare("UPDATE ai_jobs SET status = 'done' WHERE tid = 4").run();
+      await d1.prepare("UPDATE ai_jobs SET status = 'cancelled' WHERE tid = 5").run();
+      await d1.prepare("UPDATE ai_jobs SET status = 'failed' WHERE tid = 6").run();
+      await processDueJobs(env);
+      expect(idFromName).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each(['pending', 'processing'])('dispatches an immediately eligible %s row without claiming it', async status => {
+    const { env, fetch } = workloadBindings(d1);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(at);
+    try {
+      await enqueueAiJob(env, 'translate_texture', 1);
+      if (status === 'processing') {
+        await d1.prepare("UPDATE ai_jobs SET status = 'processing', updated_at = ?, next_run_at = ? WHERE tid = 1")
+          .bind(at - 600_000, at + 60_000).run();
+      }
+      await processDueJobs(env);
+      expect(fetch.mock.calls).toEqual([['https://workload/ai-jobs', { method: 'POST' }]]);
+      const row = await d1.prepare('SELECT status, attempts, updated_at, next_run_at FROM ai_jobs WHERE tid = 1').first();
+      expect(row).toEqual({
+        status,
+        attempts: 0,
+        updated_at: status === 'processing' ? at - 600_000 : at,
+        next_run_at: status === 'processing' ? at + 60_000 : at,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('does not read the queue when Workers AI is paused', async () => {
+    const { env, idFromName } = workloadBindings(d1);
+    await enqueueAiJob(env, 'translate_texture', 1);
+    await pauseWorkersAiToday(env, await readWorkersAiQuota(env));
+    const prepare = vi.spyOn(d1, 'prepare');
+    try {
+      await processDueJobs(env);
+      expect(idFromName).not.toHaveBeenCalled();
+      expect(prepare.mock.calls.some(([query]) => /\bai_jobs\b/.test(query))).toBe(false);
+    } finally {
+      prepare.mockRestore();
+    }
   });
 });
 

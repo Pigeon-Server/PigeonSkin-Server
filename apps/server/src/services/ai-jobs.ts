@@ -84,6 +84,25 @@ export async function backfillAiJobs(
 /** processing 僵尸阈值：执行超过 10 分钟视为调用方已死（waitUntil 被取消/进程崩溃）。 */
 const PROCESSING_STALE_MS = 10 * 60 * 1000;
 
+function duePendingJobs(kinds: AiJobKind[], now: number) {
+  return and(inArray(aiJobs.kind, kinds), eq(aiJobs.status, 'pending'), lte(aiJobs.nextRunAt, now));
+}
+
+function staleProcessingJobs(kinds: AiJobKind[], now: number) {
+  return and(inArray(aiJobs.kind, kinds), eq(aiJobs.status, 'processing'), lte(aiJobs.updatedAt, now - PROCESSING_STALE_MS));
+}
+
+async function hasDueJobs(env: Bindings, kinds: AiJobKind[]): Promise<boolean> {
+  const db = createDb(env.DB);
+  const now = Date.now();
+  // 分开查询条件，让 SQLite 分别使用 pending 与 processing 的索引。
+  const due = await db.select({ id: aiJobs.id }).from(aiJobs).where(duePendingJobs(kinds, now))
+    .unionAll(db.select({ id: aiJobs.id }).from(aiJobs).where(staleProcessingJobs(kinds, now)))
+    .limit(1)
+    .get();
+  return due !== undefined;
+}
+
 /** 认领一批到期任务（条件 UPDATE 防跨 isolate 抢占），返回被认领的行。 */
 async function claimDueJobs(env: Bindings, limit: number, kinds: AiJobKind[]) {
   const db = createDb(env.DB);
@@ -92,11 +111,11 @@ async function claimDueJobs(env: Bindings, limit: number, kinds: AiJobKind[]) {
   await db
     .update(aiJobs)
     .set({ status: 'pending', nextRunAt: now, updatedAt: now })
-    .where(and(inArray(aiJobs.kind, kinds), eq(aiJobs.status, 'processing'), lte(aiJobs.updatedAt, now - PROCESSING_STALE_MS)));
+    .where(staleProcessingJobs(kinds, now));
   const candidates = await db
     .select({ id: aiJobs.id })
     .from(aiJobs)
-    .where(and(inArray(aiJobs.kind, kinds), eq(aiJobs.status, 'pending'), lte(aiJobs.nextRunAt, now)))
+    .where(duePendingJobs(kinds, now))
     .orderBy(aiJobs.nextRunAt)
     .limit(limit);
   if (candidates.length === 0) return [];
@@ -131,6 +150,7 @@ export async function processDueJobs(env: Bindings): Promise<void> {
   kinds = enabled.filter(item => item.provider !== null && (!quota.paused || item.provider !== 'workers')).map(item => item.kind);
   if (kinds.length === 0) return;
   if (env.WORKLOADS) {
+    if (!await hasDueJobs(env, kinds)) return;
     const target = env.WORKLOADS.get(env.WORKLOADS.idFromName(crypto.randomUUID()));
     const response = await target.fetch('https://workload/ai-jobs', { method: 'POST' });
     await response.arrayBuffer();
