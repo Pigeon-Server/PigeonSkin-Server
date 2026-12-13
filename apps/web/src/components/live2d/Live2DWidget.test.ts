@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Live2DDisplay } from '@pigeon-skin/shared/live2d';
+import Live2DWidget from '@/components/live2d/Live2DWidget.vue';
+
+const { fetchDisplay } = vi.hoisted(() => ({ fetchDisplay: vi.fn<() => Promise<Live2DDisplay>>() }));
+vi.mock('@/api', () => ({ live2dApi: { display: fetchDisplay } }));
+vi.mock('@/stores/i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock('@/stores/session', () => ({ useSessionStore: () => ({ isAdmin: { value: false } }) }));
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/composables/live2d-voice', () => ({ useLive2DVoice: () => ({ muted: { value: true } }) }));
+vi.mock('@/components/live2d/Live2DCanvas.vue', async () => {
+  const { defineComponent } = await import('vue');
+  return {
+    default: defineComponent({
+      emits: ['ready'],
+      methods: { stopVoice() {} },
+      mounted() { this.$emit('ready', { hasVoice: false }); },
+      render() { return null; },
+    }),
+  };
+});
+vi.mock('@/components/live2d/Live2DToolbar.vue', () => ({
+  default: { emits: ['hide'], template: '<button class="hide-widget" @click="$emit(\'hide\')">Hide</button>' },
+}));
+
+const enabled: Live2DDisplay = {
+  enabled: true,
+  modelId: 'test',
+  model: { id: 'test', name: 'Test model', url: '/live2d/test.json', version: 2, builtin: true, sizeBytes: 0 },
+};
+
+enableAutoUnmount(afterEach);
+
+function renderWidget() {
+  return mount(Live2DWidget, { global: { stubs: ['AppIcon'] } });
+}
+
+describe('Live2DWidget display polling', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    localStorage.clear();
+    fetchDisplay.mockReset().mockResolvedValue(enabled);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('stops polling when hidden and refreshes and resumes when restored', async () => {
+    const widget = renderWidget();
+    await flushPromises();
+    expect(fetchDisplay).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchDisplay).toHaveBeenCalledTimes(2);
+
+    await widget.get('.hide-widget').trigger('click');
+    expect(localStorage.getItem('live2d-hidden')).toBe('true');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetchDisplay).toHaveBeenCalledTimes(2);
+
+    await widget.get('.live2d-restore').trigger('click');
+    await flushPromises();
+    expect(fetchDisplay).toHaveBeenCalledTimes(3);
+    expect(localStorage.getItem('live2d-hidden')).toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchDisplay).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps status events working while hidden without restarting periodic requests', async () => {
+    localStorage.setItem('live2d-hidden', 'true');
+    const widget = renderWidget();
+    await flushPromises();
+    expect(widget.find('.live2d-restore').exists()).toBe(true);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetchDisplay).toHaveBeenCalledTimes(1);
+
+    fetchDisplay.mockResolvedValueOnce({ enabled: false, modelId: '', model: null });
+    window.dispatchEvent(new Event('live2d-updated'));
+    await flushPromises();
+    expect(widget.find('.live2d-restore').exists()).toBe(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flushPromises();
+    expect(widget.find('.live2d-restore').exists()).toBe(true);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetchDisplay).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not restart polling when an existing request finishes after hiding', async () => {
+    const widget = renderWidget();
+    await flushPromises();
+    let finish!: (result: Live2DDisplay) => void;
+    fetchDisplay.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchDisplay).toHaveBeenCalledTimes(2);
+
+    await widget.get('.hide-widget').trigger('click');
+    finish(enabled);
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetchDisplay).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a failed hidden mount once and then remains idle', async () => {
+    localStorage.setItem('live2d-hidden', 'true');
+    const reportError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = new Error('network failure');
+    fetchDisplay.mockRejectedValueOnce(error);
+    const widget = renderWidget();
+    await flushPromises();
+    expect(reportError).toHaveBeenCalledWith('Live2D display settings failed to load', error);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(widget.find('.live2d-restore').exists()).toBe(true);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetchDisplay).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not keep retrying when the hidden bootstrap and its retry both fail', async () => {
+    localStorage.setItem('live2d-hidden', 'true');
+    const reportError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = new Error('network failure');
+    fetchDisplay.mockRejectedValue(error);
+    const widget = renderWidget();
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(180_000);
+
+    expect(widget.find('.live2d-restore').exists()).toBe(false);
+    expect(fetchDisplay).toHaveBeenCalledTimes(2);
+    expect(reportError).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves the restore button when a hidden status update fails', async () => {
+    localStorage.setItem('live2d-hidden', 'true');
+    const widget = renderWidget();
+    await flushPromises();
+    const reportError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = new Error('network failure');
+    fetchDisplay.mockRejectedValueOnce(error);
+    window.dispatchEvent(new Event('live2d-updated'));
+    await flushPromises();
+    expect(reportError).toHaveBeenCalledWith('Live2D display settings failed to load', error);
+    expect(widget.find('.live2d-restore').exists()).toBe(true);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetchDisplay).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries after a failed refresh on restore', async () => {
+    localStorage.setItem('live2d-hidden', 'true');
+    const widget = renderWidget();
+    await flushPromises();
+    const reportError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = new Error('network failure');
+    fetchDisplay.mockRejectedValueOnce(error);
+
+    await widget.get('.live2d-restore').trigger('click');
+    await flushPromises();
+    expect(reportError).toHaveBeenCalledWith('Live2D display settings failed to load', error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchDisplay).toHaveBeenCalledTimes(3);
+    expect(widget.find('.live2d-widget').exists()).toBe(true);
+  });
+});
