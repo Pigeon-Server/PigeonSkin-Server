@@ -62,7 +62,8 @@ export default defineWorkersConfig({
     hookTimeout: 60_000,
     poolOptions: {
       workers: {
-        singleWorker: true,
+        // Keep a separate Worker runtime per file; D1 storage isolation alone does not reset isolate state.
+        singleWorker: false,
         // 测试只用本地模拟器（miniflare bindings 覆盖 + 本地 D1），
         // 显式关掉 remote bindings：wrangler.jsonc 的 AI 绑定无本地模拟器，
         // 默认行为会为它启动 remote proxy session（要求 wrangler 登录），

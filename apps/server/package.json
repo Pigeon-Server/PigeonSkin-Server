@@ -11,7 +11,7 @@
     "types": "wrangler types --env dev --config ../../wrangler.jsonc",
     "tail": "wrangler tail --format json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "node scripts/test-workers.mjs",
     "test:node": "vitest run --config vitest.node.config.ts",
     "build:node": "node scripts/build-node.mjs",
     "start:node": "node dist-node/entry.mjs"
