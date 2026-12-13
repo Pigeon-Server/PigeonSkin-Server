@@ -13,12 +13,23 @@ const { writeMany } = await source('apps/server/src/services/settings.ts');
 const { invalidateSettingsCache } = await source('apps/server/src/core/settings-reader.ts');
 const { resetWorkersAiQuota, pauseWorkersAiToday, readWorkersAiQuota } = await source('apps/server/src/services/ai-quota.ts');
 const results = [];
+const databaseUrl = (name, protocol) => {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} must point to a dedicated local performance-test database`);
+  const url = new URL(value);
+  if (url.protocol !== protocol || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+    throw new Error(`${name} must use ${protocol} with a loopback host`);
+  }
+  return url.href;
+};
+const postgresUrl = databaseUrl('PIGEON_PERF_POSTGRES_URL', 'postgres:');
+const mysqlUrl = databaseUrl('PIGEON_PERF_MYSQL_URL', 'mysql:');
 
 for (const dialect of ['postgres', 'mysql']) {
   setDialect(dialect);
   const db = dialect === 'postgres'
-    ? new PostgresD1('postgres://postgres:local-perf-test@127.0.0.1:55432/pigeon')
-    : new MysqlD1('mysql://root:local-perf-test@127.0.0.1:53306/pigeon');
+    ? new PostgresD1(postgresUrl)
+    : new MysqlD1(mysqlUrl);
   const env = { DB: db, APP_URL: 'https://local.example', ENVIRONMENT: 'production' };
   const id = Date.now();
   const run = (query, ...parameters) => db.prepare(query).bind(...parameters).run();

@@ -152,6 +152,7 @@ node tools/scripts/performance.mjs --tag=baseline-matched --bundle=reports/cloud
 node tools/scripts/performance.mjs --tag=idle-separated --idle=true --warm=true --scales=1,10 --port=8830
 node tools/scripts/performance-image.mjs --bundle=reports/cloudflare/image-streaming/worker.mjs --output=maximum-image-streaming-default.json
 node tools/scripts/performance-image.mjs --high-entropy --bundle=reports/cloudflare/image-streaming/worker.mjs --output=maximum-image-streaming.json
+# 在本地 shell 中设置 PIGEON_PERF_POSTGRES_URL 和 PIGEON_PERF_MYSQL_URL 后运行
 node tools/scripts/performance-databases.mjs
 ```
 

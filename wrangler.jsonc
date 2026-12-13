@@ -169,6 +169,7 @@
     "preview": {
       "kv_namespaces": [{ "binding": "PUBLIC_CACHE" }],
       "name": "pigeon-skin-preview",
+      "keep_vars": true,
       "queues": {
         "producers": [{ "binding": "SEARCH_SUBMISSIONS", "queue": "pigeon-search-preview" }, { "binding": "EMAIL_NOTIFICATIONS", "queue": "pigeon-email-preview" }],
         "consumers": [{ "queue": "pigeon-search-preview", "max_batch_size": 1, "max_batch_timeout": 5, "max_retries": 3, "max_concurrency": 1, "dead_letter_queue": "pigeon-search-dlq-preview" }, { "queue": "pigeon-email-preview", "max_batch_size": 1, "max_batch_timeout": 5, "max_retries": 5, "max_concurrency": 1, "dead_letter_queue": "pigeon-email-dlq-preview" }]
@@ -203,8 +204,7 @@
       ],
       "vars": {
         "ENVIRONMENT": "preview",
-        "DERIVATIVES_ENABLED": "true",
-        "APP_URL": "https://pigeon-skin-preview.pigeon-server-team.workers.dev"
+        "DERIVATIVES_ENABLED": "true"
       }
     },
 
