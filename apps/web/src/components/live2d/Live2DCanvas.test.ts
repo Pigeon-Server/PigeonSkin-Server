@@ -115,6 +115,19 @@ describe('Live2DCanvas readiness', () => {
     expect(logged).toHaveBeenCalledWith('Live2D rendering failed', model.url, expect.any(Error));
   });
 
+  it('copies only a ready frame and tolerates unavailable 2D canvases', async () => {
+    const wrapper = renderCanvas();
+    const target = document.createElement('canvas');
+    const drawImage = vi.fn();
+    const context = vi.spyOn(target, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    expect(wrapper.vm.copyFrame(target)).toBe(false);
+    await flushPromises();
+    expect(wrapper.vm.copyFrame(target)).toBe(true);
+    expect(drawImage).toHaveBeenCalledWith(wrapper.get('canvas').element, 0, 0);
+    context.mockReturnValue(null);
+    expect(wrapper.vm.copyFrame(target)).toBe(false);
+  });
+
   it('treats a model fetch timeout as failure rather than revealing an empty canvas', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const timeout = new DOMException('Timed out', 'TimeoutError');

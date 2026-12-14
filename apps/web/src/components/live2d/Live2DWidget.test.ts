@@ -16,9 +16,10 @@ vi.mock('@/components/live2d/Live2DCanvas.vue', async () => {
   return {
     default: defineComponent({
       emits: ['ready', 'pending', 'error'],
-      methods: { stopVoice() {} },
-      mounted() { this.$emit('ready', { hasVoice: false }); },
-      render() { return null; },
+      props: ['model'],
+      methods: { stopVoice() {}, copyFrame() { return true; } },
+      mounted() { if (this.model.id === 'test') this.$emit('ready', { hasVoice: false }); },
+      template: '<div />',
     }),
   };
 });
@@ -34,6 +35,12 @@ const enabled: Live2DDisplay = {
 
 enableAutoUnmount(afterEach);
 
+async function changeModel(id: string) {
+  fetchDisplay.mockResolvedValueOnce({ enabled: true, modelId: id, model: { ...enabled.model!, id, url: '/live2d/' + id + '.json' } });
+  window.dispatchEvent(new Event('live2d-updated'));
+  await flushPromises();
+}
+
 function renderWidget() {
   return mount(Live2DWidget, { global: { stubs: ['AppIcon'] } });
 }
@@ -41,7 +48,7 @@ function renderWidget() {
 describe('Live2DWidget display polling', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('min-width'), addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     localStorage.clear();
     fetchDisplay.mockReset().mockResolvedValue(enabled);
@@ -90,6 +97,77 @@ describe('Live2DWidget display polling', () => {
     canvas.vm.$emit('error', new Error('model load failed'));
     await flushPromises();
     expect(widget.find('.live2d-widget').exists()).toBe(false);
+  });
+
+  it('holds a non-interactive frame until the latest replacement is ready', async () => {
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => window.setTimeout(() => fn(performance.now()), 16));
+    const widget = mount(Live2DWidget, { attachTo: document.body, global: { stubs: { AppIcon: true, transition: false } } });
+    await flushPromises();
+    expect(widget.get('.live2d-widget').classes()).not.toContain('is-replacing');
+    await changeModel('second');
+    const second = widget.getComponent(Live2DCanvas);
+    expect(widget.get('.live2d-still').isVisible()).toBe(true);
+    expect(widget.get('.live2d-widget').attributes('inert')).toBeDefined();
+    expect(widget.find('.hide-widget').exists()).toBe(false);
+    await changeModel('third');
+    second.vm.$emit('ready', { hasVoice: false });
+    await flushPromises();
+    expect(widget.get('.live2d-still').isVisible()).toBe(true);
+    expect(widget.findAllComponents(Live2DCanvas)).toHaveLength(1);
+    widget.getComponent(Live2DCanvas).vm.$emit('ready', { hasVoice: true });
+    await flushPromises();
+    expect(widget.get('.live2d-still').classes()).toContain('live2d-still-leave-active');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(widget.get('.live2d-still').element.getAttribute('style')).toContain('display: none');
+    expect(widget.get('.live2d-still').isVisible()).toBe(false);
+    expect(widget.get('.live2d-widget').attributes('inert')).toBeUndefined();
+    expect(widget.get('.live2d-widget').classes()).toContain('is-replacing');
+    const stage = widget.get('.live2d-widget').element;
+    await widget.get('.hide-widget').trigger('click');
+    expect(stage.classList.contains('live2d-stage-leave-active')).toBe(true);
+    expect(stage.hasAttribute('inert')).toBe(true);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(stage.isConnected).toBe(false);
+  });
+
+  it('swaps and retires without waiting for animations under reduced motion', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const widget = mount(Live2DWidget, { attachTo: document.body, global: { stubs: { AppIcon: true, transition: false } } });
+    await flushPromises();
+    await changeModel('second');
+    expect(widget.get('.live2d-still').isVisible()).toBe(true);
+    widget.getComponent(Live2DCanvas).vm.$emit('ready', { hasVoice: false });
+    await flushPromises();
+    expect(widget.get('.live2d-still').isVisible()).toBe(false);
+    const stage = widget.get('.live2d-widget').element;
+    await widget.get('.hide-widget').trigger('click');
+    expect(stage.isConnected).toBe(false);
+  });
+
+  it('clears the outgoing frame if the replacement fails', async () => {
+    const widget = renderWidget();
+    await flushPromises();
+    await changeModel('broken');
+    widget.getComponent(Live2DCanvas).vm.$emit('error', new Error('load failed'));
+    await flushPromises();
+    expect(widget.find('.live2d-still').exists()).toBe(false);
+    expect(widget.find('.live2d-widget').exists()).toBe(false);
+  });
+
+  it('recovers when a failed model is republished at a different URL under the same id', async () => {
+    const widget = renderWidget();
+    await flushPromises();
+    widget.getComponent(Live2DCanvas).vm.$emit('error', new Error('broken version'));
+    await flushPromises();
+    window.dispatchEvent(new Event('live2d-updated'));
+    await flushPromises();
+    expect(widget.find('.live2d-widget').exists()).toBe(false);
+
+    fetchDisplay.mockResolvedValueOnce({ ...enabled, model: { ...enabled.model!, url: '/live2d/test-v2.json' } });
+    window.dispatchEvent(new Event('live2d-updated'));
+    await flushPromises();
+    expect(widget.get('.live2d-widget').classes()).toContain('is-ready');
+    expect(widget.getComponent(Live2DCanvas).props('model').url).toBe('/live2d/test-v2.json');
   });
 
   it('keeps status events working while hidden without restarting periodic requests', async () => {

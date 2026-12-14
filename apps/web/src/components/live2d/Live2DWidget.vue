@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { Live2DDisplay } from '@pigeon-skin/shared/live2d';
 import { live2dApi } from '@/api';
 import { useI18n } from '@/stores/i18n';
@@ -18,9 +18,18 @@ const ready = ref(false);
 const hasVoice = ref(false);
 const hidden = ref(false);
 const desktopQuery = matchMedia('(min-width: 1024px)');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const desktop = ref(desktopQuery.matches);
 const display = ref<Live2DDisplay | null>(null);
 const failedModel = ref('');
+const model = computed(() => {
+  if (!desktop.value || hidden.value || !display.value?.enabled) return null;
+  return display.value.model?.id === failedModel.value ? null : display.value.model;
+});
+const modelKey = computed(() => model.value ? JSON.stringify([model.value.id, model.value.url]) : '');
+const still = ref<HTMLCanvasElement | null>(null);
+const holding = ref(false);
+const replacing = ref(false);
 const scale = ref(1);
 const x = ref(0);
 const y = ref(0);
@@ -35,6 +44,30 @@ let inflight = false;
 let gesture: { id: number; x: number; y: number; left: number; top: number } | null = null;
 let moved = false;
 const position = computed(() => ({ left: `${x.value}px`, top: `${y.value}px`, width: `${width * scale.value}px`, height: `${height * scale.value}px` }));
+
+watch(modelKey, key => {
+  if (!key) holding.value = false;
+  else if (ready.value && still.value) holding.value = !!modelCanvas.value?.copyFrame(still.value);
+  ready.value = false;
+  gesture = null;
+  dragging.value = false;
+});
+
+function showModel(capabilities: { hasVoice: boolean }) {
+  hasVoice.value = capabilities.hasVoice;
+  replacing.value = holding.value;
+  holding.value = false;
+  ready.value = true;
+}
+
+function releaseFrame() {
+  if (still.value && !holding.value) still.value.width = 0;
+}
+
+function retire(element: Element) {
+  element.setAttribute('inert', '');
+  element.setAttribute('aria-hidden', 'true');
+}
 
 function viewportWidth() { return Math.min(document.documentElement.clientWidth, innerWidth - 16); }
 
@@ -123,7 +156,7 @@ async function refresh() {
     const result = await live2dApi.display();
     if (active) {
       clearHiddenRetry();
-      if (display.value?.modelId !== result.modelId || display.value.enabled !== result.enabled) { failedModel.value = ''; ready.value = false; }
+      if (display.value?.modelId !== result.modelId || display.value.enabled !== result.enabled || display.value.model?.url !== result.model?.url) failedModel.value = '';
       display.value = result;
       // 功能关闭后停止 60s 空转轮询。唤醒路径：保存设置的那个窗口由
       // live2d-updated 事件立即唤醒；其它窗口在切回前台（visibilitychange）
@@ -185,12 +218,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Transition name="live2d-widget">
-    <aside v-if="desktop && display?.enabled && display.model && failedModel !== display.model.id && !hidden" class="live2d-widget" :class="{ dragging, 'is-ready': ready }" :style="position" :aria-label="i18n.t('live2d.title')" :aria-hidden="!ready" @pointerdown="start" @pointermove="move" @pointerup="end" @pointercancel="end" @click.capture="click" @wheel="wheel" @keydown="keyboard">
+  <Transition name="live2d-stage" :css="!reducedMotion.matches" @before-leave="retire">
+    <aside v-if="model" class="live2d-widget" :class="{ dragging, 'is-ready': ready, 'is-replacing': replacing }" :style="position" :aria-label="i18n.t('live2d.title')" :aria-hidden="!ready" :inert="!ready || undefined" @pointerdown="start" @pointermove="move" @pointerup="end" @pointercancel="end" @click.capture="click" @wheel="wheel" @keydown="keyboard">
     <div class="live2d-character" :style="{ transform: `scale(${scale})` }">
-      <Transition name="live2d-model" mode="out-in" @before-leave="ready = false; modelCanvas?.stopVoice()">
-      <Live2DCanvas :key="display.model.id" ref="modelCanvas" :model="display.model" :width="width" :height="height" :show-loading="false" @pending="ready = false" @ready="ready = true; hasVoice = $event.hasVoice" @error="failedModel = display.model.id" />
+      <Transition name="live2d-still" :css="!reducedMotion.matches" @after-leave="releaseFrame">
+        <canvas v-show="holding" ref="still" class="live2d-still" aria-hidden="true" />
       </Transition>
+      <Live2DCanvas :key="modelKey" ref="modelCanvas" class="live2d-performer" :model="model" :width="width" :height="height" :show-loading="false" @pending="ready = false" @ready="showModel" @error="failedModel = model.id" />
       <Live2DToolbar v-if="ready" class="live2d-tools" :muted="voice.muted.value" :has-voice="hasVoice" closeable :can-manage="session.isAdmin.value" @action="modelCanvas?.action()" @mute="voice.toggle" @capture="modelCanvas?.capture()" @zoom="zoom" @reset="reset" @hide="hide" @manage="router.push('/admin/live2d')" />
     </div>
   </aside>
@@ -204,7 +238,34 @@ onBeforeUnmount(() => {
 .live2d-widget { position: fixed; z-index: 45; visibility: hidden; pointer-events: none; touch-action: none; }
 .live2d-widget.is-ready { visibility: visible; }
 .live2d-character { position: relative; width: 240px; height: 320px; transform-origin: top left; }
-.live2d-character :deep(canvas.ready) { cursor: grab; touch-action: none; }
+.live2d-character :deep(canvas.ready) { cursor: grab; touch-action: none; transition: none; }
+.live2d-performer, .live2d-still { transform-origin: 50% 100%; }
+.live2d-still { position: absolute; inset: 0; width: 100%; height: 100%; visibility: visible; pointer-events: none; }
+.live2d-stage-leave-active .live2d-tools { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .is-ready .live2d-performer { animation: arrive 440ms cubic-bezier(.22,.8,.32,1) both; }
+  .is-ready.is-replacing .live2d-performer { animation: take-place 320ms ease-out both; }
+  .live2d-still-leave-active { animation: give-way 240ms ease-in both; }
+  .live2d-stage-leave-active { transform-origin: 50% 100%; animation: retreat 210ms ease-in both; }
+}
+@keyframes arrive {
+  0% { opacity: 0; transform: translateY(26px) scale(.95); }
+  64% { opacity: 1; transform: translateY(-4px) scale(1.01); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes retreat {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate(10px, 20px) scale(.95); }
+}
+@keyframes give-way {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate(-22px, 5px) scale(.97); }
+}
+@keyframes take-place {
+  0% { opacity: 0; transform: translate(24px, 5px) scale(.97); }
+  70% { opacity: 1; transform: translateX(-2px); }
+  100% { opacity: 1; transform: none; }
+}
 .dragging .live2d-character :deep(canvas.ready) { cursor: grabbing; }
 .live2d-widget :deep(button) { pointer-events: auto; }
 .live2d-tools { position: absolute; top: 42px; right: 2px; opacity: 0; visibility: hidden; transition: opacity 0.65s, visibility 0.65s; pointer-events: auto; }
@@ -213,8 +274,11 @@ onBeforeUnmount(() => {
 .live2d-restore:hover { background: var(--brand-soft); }
 .live2d-widget-enter-active, .live2d-widget-leave-active { transition: opacity 0.4s, transform 0.4s; }
 .live2d-widget-enter-from, .live2d-widget-leave-to { opacity: 0; transform: translateY(18px); }
-.live2d-widget-leave-active :deep(canvas.ready), .live2d-widget-leave-active :deep(button) { pointer-events: none; }
+.live2d-stage-leave-active :deep(canvas.ready), .live2d-stage-leave-active :deep(button) { pointer-events: none; }
 @media (max-width: 1023px) { .live2d-widget, .live2d-restore { display: none !important; } }
 @media (hover: none) { .live2d-tools { opacity: 1; visibility: visible; } }
-@media (prefers-reduced-motion: reduce) { .live2d-tools, .live2d-widget-enter-active, .live2d-widget-leave-active { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .live2d-tools, .live2d-widget-enter-active, .live2d-widget-leave-active { transition: none; }
+  .live2d-still-leave-active, .live2d-stage-leave-active { display: none; }
+}
 </style>

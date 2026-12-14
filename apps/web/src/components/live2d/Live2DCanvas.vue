@@ -430,7 +430,21 @@ function capture() {
     }, 'image/png');
   } catch (error) { console.error('Live2D capture failed', error); }
 }
-defineExpose({ action, capture, stopVoice });
+function copyFrame(target: HTMLCanvasElement) {
+  const source = canvas.value;
+  if (!source || !canvasReady.value) return false;
+  try {
+    target.width = source.width;
+    target.height = source.height;
+    const context = target.getContext('2d');
+    if (!context) return false;
+    context.drawImage(source, 0, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+defineExpose({ action, capture, stopVoice, copyFrame });
 watch(voice.muted, muted => { if (muted) stopVoice(); });
 watch(photoOpen, open => {
   if (!open && photoUrl.value) { URL.revokeObjectURL(photoUrl.value); photoUrl.value = null; }
