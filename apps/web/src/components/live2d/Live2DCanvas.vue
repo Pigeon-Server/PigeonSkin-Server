@@ -4,6 +4,7 @@ import type { Live2DModelInfo } from '@pigeon-skin/shared/live2d';
 import type { Application, Renderer } from 'pixi.js';
 import type { Live2DModel } from 'pixi-live2d-display';
 import { loadLive2DCore, motionVoice, selectTapMotion } from '@/lib/live2d';
+import { playGesture, type Gesture } from '@/lib/live2d-gesture';
 import { useI18n } from '@/stores/i18n';
 import { useLive2DVoice } from '@/composables/live2d-voice';
 import Live2DToolbar from './Live2DToolbar.vue';
@@ -36,9 +37,23 @@ let initialTransform: { scale: number; x: number; y: number } | null = null;
 let drag: { id: number; x: number; y: number; left: number; top: number } | null = null;
 let dragged = false;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let gesture: ReturnType<typeof playGesture>;
+
+function cancelGesture() {
+  gesture?.cancel();
+  gesture = undefined;
+}
+
+function act(kind: Gesture) {
+  cancelGesture();
+  if (!currentModel || document.hidden || reducedMotion.matches || failed.value) return;
+  gesture = playGesture(currentModel, kind, props.model.builtin && props.model.id === 'aoba');
+  return gesture?.finished;
+}
 
 function failRendering(error: unknown) {
   if (failed.value) return;
+  cancelGesture();
   failed.value = true;
   loading.value = false;
   // destroy 会把 ticker 置 null：stop/start 前必须确认应用还活着，
@@ -89,6 +104,7 @@ function disposeModel(model: Live2DModel | null) {
 }
 
 function visibility() {
+  if (document.hidden || reducedMotion.matches) cancelGesture();
   if (document.hidden) stopVoice();
   // app 被 destroy 后 ticker 为 null（悬挂引用），stop/start 前必须确认存活
   if (app?.ticker) {
@@ -131,6 +147,7 @@ function stopVoice() {
 }
 
 async function performMotion(group: string) {
+  cancelGesture();
   const interactionId = ++interactionGeneration;
   const model = currentModel;
   if (!model || !playMotion) return;
@@ -189,6 +206,7 @@ async function performMotion(group: string) {
 }
 
 async function build() {
+  cancelGesture();
   const id = ++generation;
   requestController?.abort();
   stopVoice();
@@ -430,7 +448,21 @@ function capture() {
     }, 'image/png');
   } catch (error) { console.error('Live2D capture failed', error); }
 }
-defineExpose({ action, capture, stopVoice });
+function copyFrame(target: HTMLCanvasElement) {
+  const source = canvas.value;
+  if (!source || !canvasReady.value) return false;
+  try {
+    target.width = source.width;
+    target.height = source.height;
+    const context = target.getContext('2d');
+    if (!context) return false;
+    context.drawImage(source, 0, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+defineExpose({ action, capture, stopVoice, copyFrame, act, cancelGesture });
 watch(voice.muted, muted => { if (muted) stopVoice(); });
 watch(photoOpen, open => {
   if (!open && photoUrl.value) { URL.revokeObjectURL(photoUrl.value); photoUrl.value = null; }
@@ -441,6 +473,7 @@ watch(() => [props.model.url, props.width, props.height], () => { void build(); 
 document.addEventListener('visibilitychange', visibility);
 reducedMotion.addEventListener('change', visibility);
 onBeforeUnmount(() => {
+  cancelGesture();
   generation++;
   requestController?.abort();
   stopVoice();

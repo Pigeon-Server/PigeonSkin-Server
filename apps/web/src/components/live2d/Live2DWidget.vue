@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { Live2DDisplay } from '@pigeon-skin/shared/live2d';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import type { Live2DDisplay, Live2DModelInfo } from '@pigeon-skin/shared/live2d';
 import { live2dApi } from '@/api';
 import { useI18n } from '@/stores/i18n';
 import Live2DCanvas from './Live2DCanvas.vue';
@@ -21,6 +21,15 @@ const desktopQuery = matchMedia('(min-width: 1024px)');
 const desktop = ref(desktopQuery.matches);
 const display = ref<Live2DDisplay | null>(null);
 const failedModel = ref('');
+const desired = computed(() => {
+  if (!desktop.value || hidden.value || !display.value?.enabled) return null;
+  return display.value.model?.id === failedModel.value ? null : display.value.model;
+});
+const performer = shallowRef<Live2DModelInfo | null>(null);
+const retiring = ref(false);
+const replacing = ref(false);
+const still = ref<HTMLCanvasElement | null>(null);
+const holding = ref(false);
 const scale = ref(1);
 const x = ref(0);
 const y = ref(0);
@@ -36,6 +45,48 @@ let gesture: { id: number; x: number; y: number; left: number; top: number } | n
 let moved = false;
 const position = computed(() => ({ left: `${x.value}px`, top: `${y.value}px`, width: `${width * scale.value}px`, height: `${height * scale.value}px` }));
 
+function modelKey(model: Live2DModelInfo | null) {
+  return model ? JSON.stringify([model.id, model.url]) : '';
+}
+
+watch(() => modelKey(desired.value), async (key, _, onCleanup) => {
+  let cancelled = false;
+  onCleanup(() => {
+    cancelled = true;
+    modelCanvas.value?.cancelGesture();
+  });
+  retiring.value = false;
+  if (key === modelKey(performer.value)) return;
+  gesture = null;
+  dragging.value = false;
+  if (ready.value && modelCanvas.value && desktop.value && display.value) {
+    retiring.value = true;
+    modelCanvas.value.stopVoice();
+    await modelCanvas.value.act(key ? 'pass' : 'farewell');
+    if (cancelled || !active) return;
+    if (key && still.value) holding.value = !!modelCanvas.value?.copyFrame(still.value);
+  }
+  if (!key) holding.value = false;
+  replacing.value = !!key && (ready.value || holding.value);
+  ready.value = false;
+  retiring.value = false;
+  performer.value = desired.value;
+});
+
+function showModel(capabilities: { hasVoice: boolean }) {
+  hasVoice.value = capabilities.hasVoice;
+  if (holding.value && still.value) still.value.width = 0;
+  holding.value = false;
+  ready.value = true;
+  void modelCanvas.value?.act(replacing.value ? 'receive' : 'greet');
+}
+
+function modelFailed() {
+  ready.value = false;
+  holding.value = false;
+  if (performer.value && !retiring.value) failedModel.value = performer.value.id;
+}
+
 function viewportWidth() { return Math.min(document.documentElement.clientWidth, innerWidth - 16); }
 
 function clamp() {
@@ -50,7 +101,6 @@ function remember() {
   try { localStorage.setItem(storageKey, JSON.stringify({ x: x.value, y: y.value, scale: scale.value })); } catch { }
 }
 function hide() {
-  modelCanvas.value?.stopVoice();
   hidden.value = true;
   stopPolling();
   try { localStorage.setItem('live2d-hidden', 'true'); } catch { }
@@ -123,7 +173,7 @@ async function refresh() {
     const result = await live2dApi.display();
     if (active) {
       clearHiddenRetry();
-      if (display.value?.modelId !== result.modelId || display.value.enabled !== result.enabled) { failedModel.value = ''; ready.value = false; }
+      if (display.value?.modelId !== result.modelId || display.value.enabled !== result.enabled || display.value.model?.url !== result.model?.url) failedModel.value = '';
       display.value = result;
       // 功能关闭后停止 60s 空转轮询。唤醒路径：保存设置的那个窗口由
       // live2d-updated 事件立即唤醒；其它窗口在切回前台（visibilitychange）
@@ -185,18 +235,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Transition name="live2d-widget">
-    <aside v-if="desktop && display?.enabled && display.model && failedModel !== display.model.id && !hidden" class="live2d-widget" :class="{ dragging, 'is-ready': ready }" :style="position" :aria-label="i18n.t('live2d.title')" :aria-hidden="!ready" @pointerdown="start" @pointermove="move" @pointerup="end" @pointercancel="end" @click.capture="click" @wheel="wheel" @keydown="keyboard">
+  <aside v-if="performer" class="live2d-widget" :class="{ dragging, 'is-ready': ready, 'is-replacing': replacing, 'is-retiring': retiring }" :style="position" :aria-label="i18n.t('live2d.title')" :aria-hidden="!ready || retiring" :inert="!ready || retiring || undefined" @pointerdown="start" @pointermove="move" @pointerup="end" @pointercancel="end" @click.capture="click" @wheel="wheel" @keydown="keyboard">
     <div class="live2d-character" :style="{ transform: `scale(${scale})` }">
-      <Transition name="live2d-model" mode="out-in" @before-leave="ready = false; modelCanvas?.stopVoice()">
-      <Live2DCanvas :key="display.model.id" ref="modelCanvas" :model="display.model" :width="width" :height="height" :show-loading="false" @pending="ready = false" @ready="ready = true; hasVoice = $event.hasVoice" @error="failedModel = display.model.id" />
-      </Transition>
-      <Live2DToolbar v-if="ready" class="live2d-tools" :muted="voice.muted.value" :has-voice="hasVoice" closeable :can-manage="session.isAdmin.value" @action="modelCanvas?.action()" @mute="voice.toggle" @capture="modelCanvas?.capture()" @zoom="zoom" @reset="reset" @hide="hide" @manage="router.push('/admin/live2d')" />
+      <canvas v-show="holding" ref="still" class="live2d-still" aria-hidden="true" />
+      <Live2DCanvas :key="modelKey(performer)" ref="modelCanvas" :model="performer" :width="width" :height="height" :show-loading="false" @pending="ready = false" @ready="showModel" @error="modelFailed" />
+      <Live2DToolbar v-if="ready && !retiring" class="live2d-tools" :muted="voice.muted.value" :has-voice="hasVoice" closeable :can-manage="session.isAdmin.value" @action="modelCanvas?.action()" @mute="voice.toggle" @capture="modelCanvas?.capture()" @zoom="zoom" @reset="reset" @hide="hide" @manage="router.push('/admin/live2d')" />
     </div>
   </aside>
-  </Transition>
   <Transition name="live2d-widget">
-    <button v-if="desktop && display?.enabled && display.model && failedModel !== display.model.id && hidden" class="live2d-restore" type="button" :aria-label="i18n.t('live2d.restore')" @click="restore"><AppIcon name="face" /></button>
+    <button v-if="!performer && desktop && display?.enabled && display.model && failedModel !== display.model.id && hidden" class="live2d-restore" type="button" :aria-label="i18n.t('live2d.restore')" @click="restore"><AppIcon name="face" /></button>
   </Transition>
 </template>
 
@@ -204,7 +251,9 @@ onBeforeUnmount(() => {
 .live2d-widget { position: fixed; z-index: 45; visibility: hidden; pointer-events: none; touch-action: none; }
 .live2d-widget.is-ready { visibility: visible; }
 .live2d-character { position: relative; width: 240px; height: 320px; transform-origin: top left; }
-.live2d-character :deep(canvas.ready) { cursor: grab; touch-action: none; }
+.live2d-character :deep(canvas.ready) { cursor: grab; touch-action: none; transition: none; }
+.live2d-still { position: absolute; inset: 0; width: 100%; height: 100%; visibility: visible; pointer-events: none; }
+.live2d-widget.is-retiring :deep(canvas.ready) { pointer-events: none; }
 .dragging .live2d-character :deep(canvas.ready) { cursor: grabbing; }
 .live2d-widget :deep(button) { pointer-events: auto; }
 .live2d-tools { position: absolute; top: 42px; right: 2px; opacity: 0; visibility: hidden; transition: opacity 0.65s, visibility 0.65s; pointer-events: auto; }
@@ -213,7 +262,7 @@ onBeforeUnmount(() => {
 .live2d-restore:hover { background: var(--brand-soft); }
 .live2d-widget-enter-active, .live2d-widget-leave-active { transition: opacity 0.4s, transform 0.4s; }
 .live2d-widget-enter-from, .live2d-widget-leave-to { opacity: 0; transform: translateY(18px); }
-.live2d-widget-leave-active :deep(canvas.ready), .live2d-widget-leave-active :deep(button) { pointer-events: none; }
+.live2d-restore.live2d-widget-leave-active { pointer-events: none; }
 @media (max-width: 1023px) { .live2d-widget, .live2d-restore { display: none !important; } }
 @media (hover: none) { .live2d-tools { opacity: 1; visibility: visible; } }
 @media (prefers-reduced-motion: reduce) { .live2d-tools, .live2d-widget-enter-active, .live2d-widget-leave-active { transition: none; } }
