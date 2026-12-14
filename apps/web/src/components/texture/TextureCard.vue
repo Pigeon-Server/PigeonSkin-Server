@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { previewUrl, type TextureSummary } from '@/api';
+import TextureMediaImage from '@/components/texture/TextureMediaImage.vue';
 import { useI18n } from '@/stores/i18n';
 
 defineProps<{
@@ -19,7 +20,7 @@ const i18n = useI18n();
 <template>
   <article class="texture-card">
     <router-link :to="`/skinlib/${texture.id}`" class="preview" :aria-label="texture.name">
-      <img :src="previewUrl(texture.hash, texture)" :alt="texture.name" loading="lazy" />
+      <TextureMediaImage :path="previewUrl(texture.hash, texture)" :alt="texture.name" :private-texture="texture.visibility === 'private'" lazy />
       <span class="absolute left-2.5 top-2.5 badge !bg-surface/90 shadow-sm">
         {{ i18n.t(texture.kind === 'cape' ? 'general.cape' : texture.model === 'slim' ? 'skinlib.model_slim' : 'skinlib.model_classic') }}
       </span>

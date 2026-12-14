@@ -1,0 +1,83 @@
+// @vitest-environment jsdom
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
+import TextureMediaImage from './TextureMediaImage.vue';
+import { accessToken } from '@/lib/token-store';
+
+const { requestBlob } = vi.hoisted(() => ({ requestBlob: vi.fn() }));
+vi.mock('@/api', () => ({ requestBlob }));
+const currentUser = ref<{ id: number } | null>(null);
+vi.mock('@/stores/session', () => ({ useSessionStore: () => ({ user: currentUser }) }));
+
+const path = '/preview/' + 'a'.repeat(64) + '?kind=skin&model=slim';
+const createUrl = vi.fn(() => 'blob:private-texture');
+const revokeUrl = vi.fn();
+
+beforeEach(() => {
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+    createObjectURL: createUrl,
+    revokeObjectURL: revokeUrl,
+  }));
+  accessToken.value = 'session';
+  currentUser.value = { id: 1 };
+  requestBlob.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
+});
+
+afterEach(() => {
+  accessToken.value = '';
+  currentUser.value = null;
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+  createUrl.mockReturnValue('blob:private-texture');
+});
+
+describe('TextureMediaImage', () => {
+  it('keeps public images as native cacheable links without authenticated fetch', async () => {
+    const wrapper = mount(TextureMediaImage, { props: { path, alt: 'test', privateTexture: false, lazy: true } });
+    await flushPromises();
+    expect(wrapper.attributes('src')).toBe(path);
+    expect(wrapper.attributes('loading')).toBe('lazy');
+    expect(requestBlob).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('loads private images with authenticated fetch and revokes their URLs on logout', async () => {
+    const wrapper = mount(TextureMediaImage, { props: { path, alt: 'test', privateTexture: true } });
+    expect(wrapper.attributes('src')).toBeUndefined();
+    await flushPromises();
+    expect(requestBlob).toHaveBeenCalledWith(path, { cache: 'no-store', signal: expect.any(AbortSignal) });
+    expect(wrapper.attributes('src')).toBe('blob:private-texture');
+
+    // Renewing the same session does not redownload already visible private tiles.
+    accessToken.value = 'renewed-session';
+    await flushPromises();
+    expect(requestBlob).toHaveBeenCalledTimes(1);
+    accessToken.value = '';
+    await flushPromises();
+    expect(revokeUrl).toHaveBeenCalledWith('blob:private-texture');
+    expect(wrapper.attributes('src')).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it('ignores late bytes returned after unmount and aborts in-flight private fetches', async () => {
+    let complete: (value: Blob) => void = () => {};
+    requestBlob.mockReturnValueOnce(new Promise<Blob>(resolve => { complete = resolve; }));
+    const wrapper = mount(TextureMediaImage, { props: { path, alt: 'test', privateTexture: true } });
+    const signal: AbortSignal = requestBlob.mock.calls[0]?.[1]?.signal;
+    wrapper.unmount();
+    expect(signal.aborted).toBe(true);
+    complete(new Blob(['late private bytes']));
+    await flushPromises();
+    expect(createUrl).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back to a direct request if the viewer is denied', async () => {
+    requestBlob.mockRejectedValueOnce(new Error('not found'));
+    const wrapper = mount(TextureMediaImage, { props: { path, alt: 'test', privateTexture: true } });
+    await flushPromises();
+    expect(wrapper.attributes('src')).toBeUndefined();
+    expect(createUrl).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+});

@@ -30,6 +30,7 @@ import SearchExpressionField from '@/components/search/SearchExpressionField.vue
 import { useSearchExpression } from '@/lib/search-expression';
 import { matchSearch, searchSchema } from '@pigeon-skin/shared/search';
 import { apiErrorMessage } from '@/lib/api-error';
+import { useTextureMediaSource } from '@/lib/texture-media-source';
 import { withSkinlibChallenge } from '@/stores/skinlib-challenge';
 
 interface SelectableTexture {
@@ -40,6 +41,7 @@ interface SelectableTexture {
   model: 'default' | 'slim' | null;
   isOfficial: boolean;
   isInCloset: boolean;
+  visibility: 'public' | 'private';
 }
 
 const i18n = useI18n();
@@ -95,6 +97,7 @@ const texturesPool = computed<SelectableTexture[]>(() => {
       model: item.model,
       isOfficial: false,
       isInCloset: true,
+      visibility: item.visibility,
     });
   }
 
@@ -111,6 +114,7 @@ const texturesPool = computed<SelectableTexture[]>(() => {
         model: item.model,
         isOfficial: true,
         isInCloset: false,
+        visibility: item.visibility,
       });
     }
   }
@@ -125,6 +129,7 @@ const texturesPool = computed<SelectableTexture[]>(() => {
       model: current.value.skinModel,
       isOfficial: false,
       isInCloset: false,
+      visibility: 'public',
     });
   }
 
@@ -137,6 +142,7 @@ const texturesPool = computed<SelectableTexture[]>(() => {
       model: null,
       isOfficial: false,
       isInCloset: false,
+      visibility: 'public',
     });
   }
 
@@ -161,6 +167,19 @@ const previewCapeHash = computed(() => {
   }
   return current.value?.capeHash ?? null;
 });
+
+function isPendingPrivate(id: number | null | undefined) {
+  return id != null && texturesMap.value.get(id)?.visibility === 'private';
+}
+const previewSkinPrivate = computed(() => isPendingPrivate(pendingSkin.value));
+const { source: previewSkinSource } = useTextureMediaSource(
+  () => previewSkinHash.value ? textureUrl(previewSkinHash.value) : null,
+  previewSkinPrivate,
+);
+const { source: previewCapeSource } = useTextureMediaSource(
+  () => previewCapeHash.value ? textureUrl(previewCapeHash.value) : null,
+  () => isPendingPrivate(pendingCape.value),
+);
 
 const previewSkinModel = computed(() => {
   if (pendingSkin.value === null) return 'default';
@@ -516,6 +535,7 @@ onMounted(() => {
           <div class="flex items-center gap-3 min-w-0">
             <AvatarPreview
               :hash="previewSkinHash"
+              :private-texture="previewSkinPrivate"
               :name="current.name"
               class="h-10 w-10 shrink-0 rounded border border-line bg-surface-2 object-contain"
             />
@@ -621,8 +641,8 @@ onMounted(() => {
 
         <div class="bg-surface-2">
           <TexturePreviewer
-            :skin-url="previewSkinHash ? textureUrl(previewSkinHash) : null"
-            :cape-url="previewCapeHash ? textureUrl(previewCapeHash) : null"
+            :skin-url="previewSkinSource"
+            :cape-url="previewCapeSource"
             :slim="previewSkinModel === 'slim'"
             :name="current.name"
             :height="360"
@@ -769,6 +789,7 @@ onMounted(() => {
               <div class="relative w-full h-36 flex items-center justify-center overflow-hidden texture-preview-box px-2 py-1">
                 <SkinPreview
                   :skin-url="textureUrl(t.hash)"
+                  :private-texture="t.visibility === 'private'"
                   :slim="t.model === 'slim'"
                   :cape="t.kind === 'cape'"
                   :alt="t.name"

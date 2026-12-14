@@ -7,6 +7,7 @@
 import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
 import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 import { previewUrl } from '@/api';
+import TextureMediaImage from '@/components/texture/TextureMediaImage.vue';
 import { useI18n } from '@/stores/i18n';
 
 defineProps<{
@@ -110,8 +111,9 @@ onBeforeUnmount(() => {
       aria-hidden="true"
     >
       <div class="flex h-40 items-center justify-center rounded-lg bg-surface-2 p-1">
-        <img
-          :src="previewUrl(texture.hash, texture)"
+        <TextureMediaImage
+          :path="previewUrl(texture.hash, texture)"
+          :private-texture="texture.visibility === 'private'"
           :alt="texture.name"
           class="max-h-full max-w-full object-contain"
         />

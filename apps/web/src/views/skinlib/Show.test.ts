@@ -8,6 +8,8 @@ import AppInput from '@/components/ui/AppInput.vue';
 import AppSelect from '@/components/ui/AppSelect.vue';
 import AppDialog from '@/components/ui/AppDialog.vue';
 import AppForm from '@/components/ui/AppForm.vue';
+import { requestBlob, textureApi } from '@/api';
+import { accessToken } from '@/lib/token-store';
 
 const { mockTexture, sessionState } = vi.hoisted(() => ({
   mockTexture: {
@@ -132,6 +134,7 @@ vi.mock('@/stores/i18n', () => ({
 }));
 
 vi.mock('@/api', () => ({
+  requestBlob: vi.fn(),
   ApiError: class ApiError extends Error {
     status: number;
     constructor(status: number) {
@@ -161,7 +164,7 @@ vi.mock('@/api', () => ({
 vi.mock('@/components/texture/TexturePreviewer.vue', () => ({
   default: {
     props: ['skinUrl', 'capeUrl', 'slim', 'height', 'name'],
-    template: '<div class="mock-texture-previewer">{{ name }}</div>',
+    template: '<div class="mock-texture-previewer" :data-source="skinUrl">{{ name }}</div>',
   },
 }));
 
@@ -226,6 +229,8 @@ describe('Skinlib Show View', () => {
     sessionState.user.value = { id: 10, role: 'user' };
     siteValues.allow_texture_download = 'true';
     siteValues.allow_anonymous_download = 'true';
+    accessToken.value = '';
+    vi.unstubAllGlobals();
   });
 
   it('renders texture title, badges, and action buttons', async () => {
@@ -284,6 +289,33 @@ describe('Skinlib Show View', () => {
     await flushPromises();
     // 下载已改为带 Bearer 的 blob 按钮，不再有 /raw 直链
     expect(wrapper.findAll('button').some(b => b.text().includes('下载'))).toBe(true);
+  });
+
+  it('uses an authenticated private source for both the previewer and original download', async () => {
+    sessionState.user.value = { id: 777, role: 'admin' };
+    sessionState.isAdmin.value = true;
+    accessToken.value = 'signed-in-token';
+    vi.mocked(textureApi.get).mockResolvedValueOnce({
+      ...mockTexture, kind: 'skin', model: 'slim', origin: 'original', visibility: 'private',
+    });
+    vi.mocked(requestBlob).mockResolvedValue(new Blob(['texture'], { type: 'image/png' }));
+    const revoke = vi.fn();
+    const create = vi.fn().mockReturnValueOnce('blob:preview').mockReturnValueOnce('blob:download');
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: create, revokeObjectURL: revoke }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const wrapper = createShowWrapper();
+    await flushPromises();
+    expect(requestBlob).toHaveBeenCalledWith(`/textures/${mockTexture.hash}.png`, { cache: 'no-store', signal: expect.any(AbortSignal) });
+    expect(wrapper.get('.mock-texture-previewer').attributes('data-source')).toBe('blob:preview');
+    const download = wrapper.findAll('button').find(button => button.text().includes('下载'));
+    expect(download).toBeTruthy();
+    await download!.trigger('click');
+    await flushPromises();
+    expect(requestBlob).toHaveBeenCalledWith('/raw/42', { cache: 'no-store' });
+    expect(click).toHaveBeenCalledOnce();
+    wrapper.unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:preview');
+    click.mockRestore();
   });
 
   it('hides the download link from anonymous visitors when anonymous downloads are off', async () => {
