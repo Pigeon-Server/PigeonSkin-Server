@@ -7,7 +7,7 @@ const target = ref<HTMLImageElement | null>(null);
 const visible = ref(false);
 let observer: IntersectionObserver | undefined;
 
-const { source } = useTextureMediaSource(
+const { source, failed } = useTextureMediaSource(
   () => props.path,
   () => props.privateTexture,
   () => !props.lazy || visible.value,
@@ -30,5 +30,11 @@ onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
-  <img ref="target" :src="source ?? undefined" :alt="alt" :loading="lazy ? 'lazy' : undefined" />
+  <img
+    ref="target"
+    :src="source ?? undefined"
+    :alt="alt"
+    :loading="lazy ? 'lazy' : undefined"
+    :class="{ invisible: privateTexture && !source && !failed }"
+  />
 </template>

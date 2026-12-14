@@ -38,6 +38,7 @@ describe('TextureMediaImage', () => {
     await flushPromises();
     expect(wrapper.attributes('src')).toBe(path);
     expect(wrapper.attributes('loading')).toBe('lazy');
+    expect(wrapper.classes()).not.toContain('invisible');
     expect(requestBlob).not.toHaveBeenCalled();
     wrapper.unmount();
   });
@@ -45,9 +46,11 @@ describe('TextureMediaImage', () => {
   it('loads private images with authenticated fetch and revokes their URLs on logout', async () => {
     const wrapper = mount(TextureMediaImage, { props: { path, alt: 'test', privateTexture: true } });
     expect(wrapper.attributes('src')).toBeUndefined();
+    expect(wrapper.classes()).toContain('invisible');
     await flushPromises();
     expect(requestBlob).toHaveBeenCalledWith(path, { cache: 'no-store', signal: expect.any(AbortSignal) });
     expect(wrapper.attributes('src')).toBe('blob:private-texture');
+    expect(wrapper.classes()).not.toContain('invisible');
 
     // Renewing the same session does not redownload already visible private tiles.
     accessToken.value = 'renewed-session';
@@ -57,6 +60,35 @@ describe('TextureMediaImage', () => {
     await flushPromises();
     expect(revokeUrl).toHaveBeenCalledWith('blob:private-texture');
     expect(wrapper.attributes('src')).toBeUndefined();
+    expect(wrapper.classes()).toContain('invisible');
+    wrapper.unmount();
+  });
+
+  it('keeps the lazy image box observable without showing an empty image during the download', async () => {
+    let observed: IntersectionObserverCallback | undefined;
+    const observe = vi.fn();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) { observed = callback; }
+      observe = observe;
+      disconnect = vi.fn();
+    });
+    let complete: (value: Blob) => void = () => {};
+    requestBlob.mockReturnValueOnce(new Promise<Blob>(resolve => { complete = resolve; }));
+    const wrapper = mount(TextureMediaImage, { props: { path, alt: 'test', privateTexture: true, lazy: true } });
+    expect(observe).toHaveBeenCalledWith(wrapper.element);
+    expect(requestBlob).not.toHaveBeenCalled();
+    expect(wrapper.classes()).toContain('invisible');
+
+    observed?.([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+    await flushPromises();
+    expect(requestBlob).toHaveBeenCalledTimes(1);
+    expect(wrapper.attributes('src')).toBeUndefined();
+    expect(wrapper.classes()).toContain('invisible');
+
+    complete(new Blob(['preview bytes'], { type: 'image/png' }));
+    await flushPromises();
+    expect(wrapper.attributes('src')).toBe('blob:private-texture');
+    expect(wrapper.classes()).not.toContain('invisible');
     wrapper.unmount();
   });
 
@@ -78,6 +110,7 @@ describe('TextureMediaImage', () => {
     await flushPromises();
     expect(wrapper.attributes('src')).toBeUndefined();
     expect(createUrl).not.toHaveBeenCalled();
+    expect(wrapper.classes()).not.toContain('invisible');
     wrapper.unmount();
   });
 });
