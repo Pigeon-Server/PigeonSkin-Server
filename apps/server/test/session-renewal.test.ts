@@ -96,7 +96,7 @@ describe('滑动续期：只延长不缩短，绝对上限封顶', () => {
   it('空闲过期永不超过绝对上限（封顶）', async () => {
     const u = await seedUser();
     const { refreshToken } = await login(u.email, true);
-    let row = await activeSession(u.id);
+    const row = await activeSession(u.id);
     // 人为制造 expires_at 高于绝对上限的异常态，续期应把它压回 absolute 之内
     await env.DB.prepare('UPDATE sessions SET expires_at = ? WHERE user_id = ? AND revoked_at IS NULL')
       .bind(row.absolute_expires_at + 10 * DAY, u.id).run();

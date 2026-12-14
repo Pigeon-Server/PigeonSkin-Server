@@ -137,6 +137,8 @@ Pigeon Skin Server 原生适配 Cloudflare 基础设施。如果想跳过手动�
 
    连接 GitHub 仓库后（Workers & Pages → 连接 Git），push 到 main 会自动构建并执行部署，无需手动操作。
 
+   预览环境的 `APP_URL` 单独配置在预览 Worker 的 Variables and Secrets 中，或以部署参数传入，例如 `npm run deploy:preview -- --var APP_URL:https://preview.example.com`。必须使用预览站点的实际 HTTPS 地址。
+
 3. 部署完成后，访问站点的 `/setup` 路径，输入先前配置的 `SETUP_TOKEN`，即可完成站点的首次初始化。
 
 ## 管理 CLI
