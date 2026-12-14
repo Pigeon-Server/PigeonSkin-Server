@@ -28,6 +28,7 @@ function embedFrag(frag: string, column: SQL, value: unknown) {
 import type { Role, TextureModel } from '@pigeon-skin/shared';
 
 import { canViewTextureHash, texturePubliclyReachable } from '../../services/texture-access.ts';
+import { isAdmin } from '../../services/authorization.ts';
 
 type Ctx = Context<AppEnv>;
 
@@ -249,13 +250,19 @@ app.get('/raw/:tid', async (c) => {
 
   const db = createDb(c.env.DB);
   const rows = await db
-    .select({ hash: textures.hash, visibility: textures.visibility })
+    .select({ hash: textures.hash, visibility: textures.visibility, uploaderId: textures.uploaderId })
     .from(textures)
     .where(eq(textures.id, tid))
     .limit(1);
-  const hash = rows[0]?.hash;
-  if (!hash) return c.notFound();
-  if (!await texturePubliclyReachable(c.env, hash)) {
+  const texture = rows[0];
+  if (!texture) return c.notFound();
+  const { hash } = texture;
+  const viewer = c.get('user');
+  const privateTexture = texture.visibility === 'private';
+  // Browser download accepts the owner/admin of this exact record; the public
+  // protocol reachability for equipped textures is unchanged.
+  const canManage = !!viewer && (viewer.id === texture.uploaderId || isAdmin(viewer));
+  if (!(privateTexture && canManage) && !await texturePubliclyReachable(c.env, hash)) {
     const status = await getSettingInt(c.env, 'private_texture_status');
     return c.body(null, status === 404 ? 404 : 403, { 'Cache-Control': 'private, no-store' });
   }
@@ -263,7 +270,7 @@ app.get('/raw/:tid', async (c) => {
   // 与 /textures/:hash 同一套站点标识：下载入口同样带来源，ETag 绑定标记版本
   const marker = markerFor(`${await getSetting(c.env, 'site_name')}\u0000${c.env.APP_URL}`);
   const rawEtag = marker ? `${textureEtag(hash).slice(0, -1)}-${marker.tag}"` : textureEtag(hash);
-  if (c.req.header('if-none-match') === rawEtag) {
+  if (!privateTexture && c.req.header('if-none-match') === rawEtag) {
     return c.body(null, 304, {
       'ETag': rawEtag,
       'Cache-Control': REVALIDATE_CACHE_CONTROL,
@@ -271,7 +278,10 @@ app.get('/raw/:tid', async (c) => {
   }
 
   const object = await c.env.BUCKET.get(textureObjectKey(hash));
-  if (!object) return c.body(null, TEXTURE_OBJECT_MISSING_STATUS, { 'Retry-After': '60' });
+  if (!object) return c.body(null, TEXTURE_OBJECT_MISSING_STATUS, {
+    'Retry-After': '60',
+    ...(privateTexture ? { 'Cache-Control': 'private, no-store' } : {}),
+  });
 
   // Hono 的 body 类型不接受 Uint8Array<ArrayBufferLike>：包成 ArrayBuffer
   const marked = marker ? withTextChunk(new Uint8Array(await object.arrayBuffer()), 'Software', marker.text) : null;
@@ -279,8 +289,8 @@ app.get('/raw/:tid', async (c) => {
   return c.body(payload ?? object.body, 200, {
     'Content-Type': 'image/png',
     'Content-Length': String(marked?.length ?? object.size),
-    'Cache-Control': REVALIDATE_CACHE_CONTROL,
-    'ETag': rawEtag,
+    'Cache-Control': privateTexture ? 'private, no-store' : REVALIDATE_CACHE_CONTROL,
+    ...(!privateTexture ? { 'ETag': rawEtag } : {}),
     'X-Content-Type-Options': 'nosniff',
   });
 });

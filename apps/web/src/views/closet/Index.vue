@@ -7,6 +7,7 @@ import SkinPreview from '@/components/texture/SkinPreview.vue';
 import ApplyTextureDialog from '@/components/texture/ApplyTextureDialog.vue';
 import TexturePreviewer from '@/components/texture/TexturePreviewer.vue';
 import { apiErrorMessage } from '@/lib/api-error';
+import { useTextureMediaSource } from '@/lib/texture-media-source';
 import SearchExpressionField from '@/components/search/SearchExpressionField.vue';
 const i18n = useI18n();
 const items = ref<ClosetEntry[]>([]);
@@ -26,6 +27,14 @@ let searchTimer = 0;
 const applyTextures = ref<{ skin?: number; cape?: number } | null>(null);
 const selectedSkin = ref<ClosetEntry | null>(null);
 const selectedCape = ref<ClosetEntry | null>(null);
+function selectedTextureSource(selection: typeof selectedSkin) {
+  return useTextureMediaSource(
+    () => selection.value ? textureUrl(selection.value.hash) : null,
+    () => selection.value?.visibility === 'private',
+  ).source;
+}
+const selectedSkinSource = selectedTextureSource(selectedSkin);
+const selectedCapeSource = selectedTextureSource(selectedCape);
 const hasSelection = computed(() => !!selectedSkin.value || !!selectedCape.value);
 const hasFilter = computed(() => keyword.value.trim() !== '' || kind.value !== '');
 const applyOpen = ref(false);
@@ -157,6 +166,7 @@ onBeforeUnmount(() => { observer?.disconnect(); window.clearTimeout(searchTimer)
           <AppButton class="preview !w-full !rounded-none !border-0 !p-0" :aria-pressed="isSelected(e)" :aria-label="i18n.t('skinlib.preview_named', { name: e.itemName || e.textureName })" @click="select(e)">
             <SkinPreview
               :skin-url="textureUrl(e.hash)"
+              :private-texture="e.visibility === 'private'"
               :slim="e.model === 'slim'"
               :cape="e.kind === 'cape'"
               :alt="e.textureName"
@@ -194,7 +204,7 @@ onBeforeUnmount(() => { observer?.disconnect(); window.clearTimeout(searchTimer)
       </div>
       <EmptyState v-else :title="i18n.t('general.noResult')" icon="checkroom" />
       <section v-if="hasSelection" class="panel !p-0 min-w-0 overflow-hidden lg:sticky lg:top-4">
-        <TexturePreviewer :skin-url="selectedSkin ? textureUrl(selectedSkin.hash) : null" :cape-url="selectedCape ? textureUrl(selectedCape.hash) : null" :slim="selectedSkin?.model === 'slim'" :height="300" />
+        <TexturePreviewer :skin-url="selectedSkinSource" :cape-url="selectedCapeSource" :slim="selectedSkin?.model === 'slim'" :height="300" />
         <div class="space-y-2 border-t border-line p-3">
           <div v-for="(entry, type) in { skin: selectedSkin, cape: selectedCape }" :key="type" class="flex items-center justify-between gap-2 text-sm">
             <span class="text-muted">{{ i18n.t('general.' + type) }}</span>

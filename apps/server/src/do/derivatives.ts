@@ -4,10 +4,13 @@ import { withRequestCache } from '../core/request-cache.ts';
 import {
   decodePng, encodePng, renderAvatar2d, renderAvatar3d, renderPreview,
   avatarObjectKey, previewObjectKey, textureObjectKey, isAllowedDerivativeSize,
-  type DecodedPng,
+  HARD_TEXTURE_MAX_BYTES, type DecodedPng,
 } from '@pigeon-skin/minecraft';
 
 import { textureRenderIdentity } from '../services/texture-access.ts';
+
+/** 高清披风预览最大 2048×1024 像素；解码的 RGBA 缓冲最多 8 MiB。 */
+const MAX_CAPE_PREVIEW_SOURCE_AREA = 2048 * 1024;
 
 /** 一次生成请求的解析结果 */
 interface GenerateSpec {
@@ -64,16 +67,17 @@ export class DerivativeGenerator {
 
     // 2. 读源纹理
     const source = await this.#env.BUCKET.get(textureObjectKey(spec.hash));
-    if (!source) return new Response(null, { status: 404 });
+    if (!source || source.size > HARD_TEXTURE_MAX_BYTES) return new Response(null, { status: 404 });
     const sourceBytes = new Uint8Array(await source.arrayBuffer());
 
-    const decoded = await decodePng(sourceBytes);
-    if (!decoded.ok) return new Response(null, { status: 404 });
     // 预览的渲染输入含类型与模型，且它们可以在材质页改。这里的取行优先级必须
     // 与读端点判"渲染签名是否一致"时用的那份一致，否则签名一致的 URL 会配上
     // 按另一种优先级渲染出来的字节。
     const identity = spec.kind === 'preview' ? await textureRenderIdentity(this.#env, spec.hash) : null;
-    const png = await render(spec, decoded.image, identity?.kind === 'cape', identity?.model === 'slim');
+    const isCape = identity?.kind === 'cape';
+    const decoded = await decodePng(sourceBytes, isCape ? MAX_CAPE_PREVIEW_SOURCE_AREA : undefined);
+    if (!decoded.ok) return new Response(null, { status: 404 });
+    const png = await render(spec, decoded.image, isCape, identity?.model === 'slim');
     if (!png) return new Response(null, { status: 404 });
 
     // 4. 写 R2（immutable）并回字节。写失败不影响本次响应 ——

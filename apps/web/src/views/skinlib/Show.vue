@@ -7,6 +7,7 @@ import {
   textureApi,
   previewUrl,
   textureUrl,
+  requestBlob,
   closetApi,
   reportApi,
   type TextureSummary,
@@ -24,7 +25,7 @@ import { applyPageMetadata, baseMetadata } from '@/lib/seo';
 import { plainDescription } from '@pigeon-skin/shared/seo';
 import { apiErrorMessage } from '@/lib/api-error';
 import { withSkinlibChallenge } from '@/stores/skinlib-challenge';
-import { accessToken } from '@/lib/token-store';
+import { useTextureMediaSource } from '@/lib/texture-media-source';
 
 const route = useRoute();
 const router = useRouter();
@@ -38,11 +39,7 @@ async function downloadTexture() {
   if (downloading.value) return;
   downloading.value = true;
   try {
-    const headers = new Headers();
-    if (accessToken.value) headers.set('authorization', `Bearer ${accessToken.value}`);
-    const response = await fetch(`/raw/${tid}`, { headers });
-    if (!response.ok) throw new ApiError(response.status, { error: 'common.internal_error' });
-    const blob = await response.blob();
+    const blob = await requestBlob(`/raw/${tid}`, texture.value?.visibility === 'private' ? { cache: 'no-store' } : {});
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -61,6 +58,10 @@ const busy = ref(false);
 const descriptionBusy = ref(false);
 const commentsTotal = ref(0);
 const texture = ref<TextureSummary | null>(null);
+const { source: originalSource, failed: originalFailed } = useTextureMediaSource(
+  () => texture.value ? textureUrl(texture.value.hash) : null,
+  () => texture.value?.visibility === 'private',
+);
 const notFound = ref(false);
 const collected = ref(false);
 const notice = ref('');
@@ -428,12 +429,16 @@ async function removeTexture() {
           <div class="panel !p-0 overflow-hidden shadow-sm">
             <div class="bg-surface-2">
               <TexturePreviewer
-                :skin-url="texture.kind === 'skin' ? textureUrl(texture.hash) : null"
-                :cape-url="texture.kind === 'cape' ? textureUrl(texture.hash) : null"
+                v-if="originalSource"
+                :skin-url="texture.kind === 'skin' ? originalSource : null"
+                :cape-url="texture.kind === 'cape' ? originalSource : null"
                 :slim="texture.model === 'slim'"
                 :height="520"
                 :name="texture.name"
               />
+              <div v-else class="grid min-h-[520px] place-items-center text-muted" role="status">
+                {{ i18n.t(originalFailed ? 'skinlib.preview_failed' : 'common.loading') }}
+              </div>
             </div>
           </div>
 

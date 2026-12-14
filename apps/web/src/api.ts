@@ -199,11 +199,14 @@ async function request<T>(
  * 需要登录的资源），经此取回 blob 后用 object URL 渲染/下载。
  * 与 request 相同的 401 静默刷新 + 重试语义。
  */
-export async function requestBlob(path: string): Promise<Blob> {
-  let response = await doRequest(path, {});
+export async function requestBlob(
+  path: string,
+  init: Pick<RequestInit, 'cache' | 'signal'> = {},
+): Promise<Blob> {
+  let response = await doRequest(path, init);
   if (response.status === 401 && accessToken.value && !AUTH_BODY_PREFIXES.some(prefix => path.startsWith(prefix))) {
     const refreshed = await refreshTokens();
-    if (refreshed) response = await doRequest(path, {});
+    if (refreshed) response = await doRequest(path, init);
   }
   if (!response.ok) {
     const body = await response.text().then(safeParse).catch(() => null);

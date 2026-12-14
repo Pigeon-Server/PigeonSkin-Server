@@ -6,6 +6,7 @@ import { useI18n } from '@/stores/i18n';
 import { apiErrorMessage } from '@/lib/api-error';
 import SearchExpressionField from '@/components/search/SearchExpressionField.vue';
 import TextureHoverCard from '@/components/texture/TextureHoverCard.vue';
+import TextureMediaImage from '@/components/texture/TextureMediaImage.vue';
 
 type KindFilter = 'all' | 'skin' | 'cape';
 type VisibilityFilter = 'all' | 'public' | 'private';
@@ -292,11 +293,12 @@ onMounted(load);
             <td>
               <router-link :to="`/skinlib/${t.id}`" class="flex items-center gap-2 hover:underline">
                 <TextureHoverCard :texture="t">
-                  <img
-                    :src="thumbnailUrl(t)"
+                  <TextureMediaImage
+                    :path="thumbnailUrl(t)"
+                    :private-texture="t.visibility === 'private'"
                     class="h-10 w-10 shrink-0 rounded object-contain"
                     :alt="t.name"
-                    loading="lazy"
+                    lazy
                   />
                   <span class="font-medium">{{ t.name }}</span>
                 </TextureHoverCard>
