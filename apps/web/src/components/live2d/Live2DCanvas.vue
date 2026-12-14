@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { Live2DModelInfo } from '@pigeon-skin/shared/live2d';
 import type { Application, Renderer } from 'pixi.js';
 import type { Live2DModel } from 'pixi-live2d-display';
@@ -8,8 +8,8 @@ import { useI18n } from '@/stores/i18n';
 import { useLive2DVoice } from '@/composables/live2d-voice';
 import Live2DToolbar from './Live2DToolbar.vue';
 
-const props = withDefaults(defineProps<{ model: Live2DModelInfo; width?: number; height?: number; allowTransform?: boolean }>(), { width: 240, height: 320, allowTransform: false });
-const emit = defineEmits<{ error: [error: unknown]; ready: [capabilities: { hasVoice: boolean }] }>();
+const props = withDefaults(defineProps<{ model: Live2DModelInfo; width?: number; height?: number; allowTransform?: boolean; showLoading?: boolean }>(), { width: 240, height: 320, allowTransform: false, showLoading: true });
+const emit = defineEmits<{ error: [error: unknown]; ready: [capabilities: { hasVoice: boolean }]; pending: [] }>();
 const i18n = useI18n();
 const voice = useLive2DVoice();
 const canvas = ref<HTMLCanvasElement | null>(null);
@@ -18,6 +18,7 @@ const voiceElement = ref<HTMLAudioElement | null>(null);
 const hasVoice = ref(false);
 const loading = ref(true);
 const failed = ref(false);
+const canvasReady = computed(() => !loading.value && !failed.value);
 const photoOpen = ref(false);
 const photoUrl = ref<string | null>(null);
 const photoName = ref('');
@@ -43,6 +44,7 @@ function failRendering(error: unknown) {
   // destroy 会把 ticker 置 null：stop/start 前必须确认应用还活着，
   // 否则销毁竞态下会抛 "Cannot read properties of null (reading 'stop')"
   if (app?.ticker) app.stop();
+  requestController?.abort();
   stopVoice();
   console.error('Live2D rendering failed', props.model.url, error);
   emit('error', error);
@@ -77,7 +79,7 @@ function renderFrame() {
 
 function contextLost(event: Event) {
   event.preventDefault();
-  if (event.currentTarget === canvas.value && app && !loading.value) failRendering(new Error('Live2D WebGL context was lost'));
+  if (event.currentTarget === canvas.value && app) failRendering(new Error('Live2D WebGL context was lost'));
 }
 
 function disposeModel(model: Live2DModel | null) {
@@ -203,6 +205,7 @@ async function build() {
   drag = null;
   loading.value = true;
   failed.value = false;
+  emit('pending');
   canvasKey.value++;
   await nextTick();
   if (id !== generation || !canvas.value) return;
@@ -244,12 +247,15 @@ async function build() {
       // 竞态退出必须连同 app 引用一起清理：destroy 后 ticker/插件被拆除，
       // 悬挂的引用会让后续 visibility() 调 start/stop、unmount 时二次 destroy
       // （pixi 插件二次 teardown 抛 cancelResize is not a function）
-      instance.destroy(false);
+      if (instance.ticker) instance.destroy(false);
       if (app === instance) app = null;
       return;
     }
     const textureUrls = textureBlobs.map(blob => URL.createObjectURL(blob));
+    let texturesReleased = false;
     releaseTextures = () => {
+      if (texturesReleased) return;
+      texturesReleased = true;
       for (const url of textureUrls) {
         PIXI.utils.TextureCache[url]?.destroy(true);
         PIXI.utils.BaseTextureCache[url]?.destroy();
@@ -262,14 +268,23 @@ async function build() {
     else source.Layout = {};
     const settings = props.model.version === 2 ? new live2d.Cubism2ModelSettings(source) : new live2d.Cubism4ModelSettings(source);
     settings.resolveURL = path => new URL(path, new URL(props.model.url, location.href)).href;
-    await new Promise<void>((resolve, reject) => {
-      pending = live2d.Live2DModel.fromSync(settings, { autoUpdate: false, autoInteract: false, motionPreload: live2d.MotionPreloadStrategy.IDLE, onLoad: resolve, onError: reject });
-    });
+    const modelSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
+    let rejectLoad: (() => void) | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        rejectLoad = () => reject(modelSignal.reason);
+        modelSignal.throwIfAborted();
+        modelSignal.addEventListener('abort', rejectLoad, { once: true });
+        pending = live2d.Live2DModel.fromSync(settings, { autoUpdate: false, autoInteract: false, motionPreload: live2d.MotionPreloadStrategy.IDLE, onLoad: resolve, onError: reject });
+      });
+    } finally {
+      if (rejectLoad) modelSignal.removeEventListener('abort', rejectLoad);
+    }
     if (!pending) throw new Error('Live2D model did not initialize');
     const loadedModel: Live2DModel = pending;
     if (id !== generation) {
       disposeModel(loadedModel);
-      instance.destroy(false);
+      if (instance.ticker) instance.destroy(false);
       if (app === instance) app = null;
       releaseTextures();
       return;
@@ -300,16 +315,13 @@ async function build() {
   } catch (error) {
     disposeModel(pending);
     if (instance) {
-      instance.destroy(false);
+      if (instance.ticker) instance.destroy(false);
       // 无论退出原因，销毁后都不能留下指向已拆除实例的 app 引用
       if (app === instance) app = null;
     }
     releaseTextures?.();
     controller?.abort();
-    // 路由切换/重建触发的取消是预期行为（requestController 或 motion 队列 abort），
-    // 只在"仍是当前挂载且非取消"时按失败上报，避免切换页面刷 AbortError
-    const cancelled = id !== generation || (error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError'));
-    if (!cancelled) {
+    if (id === generation && !failed.value) {
       app = null;
       failed.value = true;
       console.error('Live2D model failed to load', props.model.url, error);
@@ -440,7 +452,7 @@ onBeforeUnmount(() => {
   const releaseTextures = releaseCurrentTextures;
   releaseCurrentTextures = null;
   app = null;
-  retiringApp?.stop();
+  if (retiringApp?.ticker) retiringApp.stop();
   function release() {
     if (retiringCanvas?.isConnected) { window.setTimeout(release, 50); return; }
     // in-flight build 的竞态退出可能已销毁同一实例（ticker 已清空），跳过二次 destroy
@@ -454,11 +466,11 @@ onBeforeUnmount(() => {
 <template>
   <div v-show="!failed" class="relative" :style="{ width: `${width}px`, height: `${height}px` }">
     <audio ref="voiceElement" preload="none" hidden />
-    <canvas :key="canvasKey" ref="canvas" class="live2d-canvas" :class="{ ready: !loading }" :aria-label="i18n.t('live2d.character', { name: model.name })" role="img" tabindex="0" :style="allowTransform ? { cursor: 'grab', touchAction: 'none' } : undefined" @pointerdown="beginTransform" @pointermove="pointerMove" @pointerup="endTransform" @pointercancel="endTransform" @wheel="wheel" @click="interact" @keydown.enter.prevent="interact" @keydown.space.prevent="interact" @webglcontextlost="contextLost" />
+    <canvas :key="canvasKey" ref="canvas" class="live2d-canvas" :class="{ ready: canvasReady }" :aria-label="i18n.t('live2d.character', { name: model.name })" :aria-hidden="!canvasReady" role="img" :tabindex="canvasReady ? 0 : -1" :style="allowTransform ? { cursor: 'grab', touchAction: 'none' } : undefined" @pointerdown="beginTransform" @pointermove="pointerMove" @pointerup="endTransform" @pointercancel="endTransform" @wheel="wheel" @click="interact" @keydown.enter.prevent="interact" @keydown.space.prevent="interact" @webglcontextlost="contextLost" />
     <Transition name="live2d-tools">
-      <Live2DToolbar v-if="allowTransform && !loading" class="absolute right-0 top-12" :muted="voice.muted.value" :has-voice="hasVoice" @mute="voice.toggle" @action="action" @capture="capture" @zoom="zoom" @reset="reset" />
+      <Live2DToolbar v-if="allowTransform && canvasReady" class="absolute right-0 top-12" :muted="voice.muted.value" :has-voice="hasVoice" @mute="voice.toggle" @action="action" @capture="capture" @zoom="zoom" @reset="reset" />
     </Transition>
-    <div v-if="loading" class="absolute inset-0 flex items-center justify-center" role="status" :aria-label="i18n.t('common.loading')">
+    <div v-if="showLoading && loading" class="absolute inset-0 flex items-center justify-center" role="status" :aria-label="i18n.t('common.loading')">
       <span class="material-icons animate-spin text-muted" aria-hidden="true">progress_activity</span>
     </div>
     <AppDialog v-if="photoUrl" v-model="photoOpen" :title="i18n.t('live2d.photo')">
@@ -471,8 +483,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.live2d-canvas { opacity: 0; transition: opacity 0.6s ease; }
-.live2d-canvas.ready { opacity: 1; }
+.live2d-canvas { visibility: hidden; pointer-events: none; opacity: 0; transition: opacity 0.6s ease; }
+.live2d-canvas.ready { visibility: visible; pointer-events: auto; opacity: 1; }
 .live2d-model-enter-active, .live2d-model-leave-active { transition: opacity 0.35s ease, transform 0.35s ease; }
 .live2d-model-enter-from, .live2d-model-leave-to { opacity: 0; transform: translateY(12px); }
 .live2d-tools-enter-active, .live2d-tools-leave-active { transition: opacity 0.4s ease; }

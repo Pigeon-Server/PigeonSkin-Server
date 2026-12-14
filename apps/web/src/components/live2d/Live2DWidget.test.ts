@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Live2DDisplay } from '@pigeon-skin/shared/live2d';
 import Live2DWidget from '@/components/live2d/Live2DWidget.vue';
+import Live2DCanvas from '@/components/live2d/Live2DCanvas.vue';
 
 const { fetchDisplay } = vi.hoisted(() => ({ fetchDisplay: vi.fn<() => Promise<Live2DDisplay>>() }));
 vi.mock('@/api', () => ({ live2dApi: { display: fetchDisplay } }));
@@ -14,7 +15,7 @@ vi.mock('@/components/live2d/Live2DCanvas.vue', async () => {
   const { defineComponent } = await import('vue');
   return {
     default: defineComponent({
-      emits: ['ready'],
+      emits: ['ready', 'pending', 'error'],
       methods: { stopVoice() {} },
       mounted() { this.$emit('ready', { hasVoice: false }); },
       render() { return null; },
@@ -71,6 +72,24 @@ describe('Live2DWidget display polling', () => {
     expect(localStorage.getItem('live2d-hidden')).toBeNull();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchDisplay).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps overlay controls disabled until ready and removes the widget when the renderer fails', async () => {
+    const widget = renderWidget();
+    await flushPromises();
+    const canvas = widget.getComponent(Live2DCanvas);
+    expect(widget.get('.live2d-widget').classes()).toContain('is-ready');
+    expect(widget.find('.hide-widget').exists()).toBe(true);
+
+    canvas.vm.$emit('pending');
+    await flushPromises();
+    expect(widget.get('.live2d-widget').attributes('aria-hidden')).toBe('true');
+    expect(widget.get('.live2d-widget').classes()).not.toContain('is-ready');
+    expect(widget.find('.hide-widget').exists()).toBe(false);
+
+    canvas.vm.$emit('error', new Error('model load failed'));
+    await flushPromises();
+    expect(widget.find('.live2d-widget').exists()).toBe(false);
   });
 
   it('keeps status events working while hidden without restarting periodic requests', async () => {
