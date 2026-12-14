@@ -128,11 +128,14 @@ describe('Live2DCanvas readiness', () => {
     const wrapper = renderCanvas();
     const target = document.createElement('canvas');
     const drawImage = vi.fn();
-    const context = vi.spyOn(target, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    const pixels = { drawImage, globalAlpha: 1 };
+    const context = vi.spyOn(target, 'getContext').mockReturnValue(pixels as unknown as CanvasRenderingContext2D);
     expect(wrapper.vm.copyFrame(target)).toBe(false);
     await flushPromises();
+    wrapper.get('canvas').element.style.opacity = '0.8';
     expect(wrapper.vm.copyFrame(target)).toBe(true);
     expect(drawImage).toHaveBeenCalledWith(wrapper.get('canvas').element, 0, 0);
+    expect(pixels.globalAlpha).toBe(0.8);
     context.mockReturnValue(null);
     expect(wrapper.vm.copyFrame(target)).toBe(false);
   });

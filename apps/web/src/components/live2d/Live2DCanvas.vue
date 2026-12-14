@@ -37,7 +37,7 @@ let initialTransform: { scale: number; x: number; y: number } | null = null;
 let drag: { id: number; x: number; y: number; left: number; top: number } | null = null;
 let dragged = false;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let gesture: ReturnType<typeof playGesture>;
+let gesture: ReturnType<typeof playGesture> | undefined;
 
 function cancelGesture() {
   gesture?.cancel();
@@ -46,8 +46,12 @@ function cancelGesture() {
 
 function act(kind: Gesture) {
   cancelGesture();
-  if (!currentModel || document.hidden || reducedMotion.matches || failed.value) return;
-  gesture = playGesture(currentModel, kind, props.model.builtin && props.model.id === 'aoba');
+  const surface = canvas.value;
+  if (!currentModel || !surface || document.hidden || reducedMotion.matches || failed.value) return;
+  gesture = playGesture(currentModel, kind, props.model.builtin && props.model.id === 'aoba', opacity => {
+    surface.style.opacity = opacity === 1 ? '' : String(opacity);
+  });
+  renderFrame();
   return gesture?.finished;
 }
 
@@ -451,11 +455,14 @@ function capture() {
 function copyFrame(target: HTMLCanvasElement) {
   const source = canvas.value;
   if (!source || !canvasReady.value) return false;
+  renderFrame();
+  if (!canvasReady.value) return false;
   try {
     target.width = source.width;
     target.height = source.height;
     const context = target.getContext('2d');
     if (!context) return false;
+    context.globalAlpha = Number(source.style.opacity || 1);
     context.drawImage(source, 0, 0);
     return true;
   } catch {

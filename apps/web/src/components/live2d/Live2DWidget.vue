@@ -41,6 +41,7 @@ const storageKey = 'live2d-layout';
 const refreshInterval = 60_000;
 let active = true;
 let inflight = false;
+let takeover = 0;
 let gesture: { id: number; x: number; y: number; left: number; top: number } | null = null;
 let moved = false;
 const position = computed(() => ({ left: `${x.value}px`, top: `${y.value}px`, width: `${width * scale.value}px`, height: `${height * scale.value}px` }));
@@ -53,6 +54,7 @@ watch(() => modelKey(desired.value), async (key, _, onCleanup) => {
   let cancelled = false;
   onCleanup(() => {
     cancelled = true;
+    takeover++;
     modelCanvas.value?.cancelGesture();
   });
   retiring.value = false;
@@ -73,12 +75,16 @@ watch(() => modelKey(desired.value), async (key, _, onCleanup) => {
   performer.value = desired.value;
 });
 
-function showModel(capabilities: { hasVoice: boolean }) {
+async function showModel(capabilities: { hasVoice: boolean }) {
+  const id = ++takeover;
   hasVoice.value = capabilities.hasVoice;
-  if (holding.value && still.value) still.value.width = 0;
-  holding.value = false;
   ready.value = true;
-  void modelCanvas.value?.act(replacing.value ? 'receive' : 'greet');
+  const cue = modelCanvas.value?.act(replacing.value ? 'receive' : 'greet');
+  if (!cue) holding.value = false;
+  await cue;
+  if (!active || id !== takeover) return;
+  holding.value = false;
+  if (still.value) still.value.width = 0;
 }
 
 function modelFailed() {
@@ -253,6 +259,7 @@ onBeforeUnmount(() => {
 .live2d-character { position: relative; width: 240px; height: 320px; transform-origin: top left; }
 .live2d-character :deep(canvas.ready) { cursor: grab; touch-action: none; transition: none; }
 .live2d-still { position: absolute; inset: 0; width: 100%; height: 100%; visibility: visible; pointer-events: none; }
+.live2d-widget.is-ready:not(.is-retiring) .live2d-still { opacity: 0; transition: opacity 170ms ease-out; }
 .live2d-widget.is-retiring :deep(canvas.ready) { pointer-events: none; }
 .dragging .live2d-character :deep(canvas.ready) { cursor: grabbing; }
 .live2d-widget :deep(button) { pointer-events: auto; }
@@ -265,5 +272,5 @@ onBeforeUnmount(() => {
 .live2d-restore.live2d-widget-leave-active { pointer-events: none; }
 @media (max-width: 1023px) { .live2d-widget, .live2d-restore { display: none !important; } }
 @media (hover: none) { .live2d-tools { opacity: 1; visibility: visible; } }
-@media (prefers-reduced-motion: reduce) { .live2d-tools, .live2d-widget-enter-active, .live2d-widget-leave-active { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .live2d-tools, .live2d-widget.is-ready:not(.is-retiring) .live2d-still, .live2d-widget-enter-active, .live2d-widget-leave-active { transition: none; } }
 </style>

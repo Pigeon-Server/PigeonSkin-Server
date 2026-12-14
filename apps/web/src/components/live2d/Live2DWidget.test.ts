@@ -136,11 +136,16 @@ describe('Live2DWidget display polling', () => {
     await flushPromises();
     expect(widget.get('.live2d-still').isVisible()).toBe(true);
     expect(widget.findAllComponents(Live2DCanvas)).toHaveLength(1);
+    let received!: () => void;
+    act.mockImplementationOnce(() => new Promise<void>(resolve => { received = resolve; }));
     widget.getComponent(Live2DCanvas).vm.$emit('ready', { hasVoice: true });
     await flushPromises();
-    expect(widget.get('.live2d-still').isVisible()).toBe(false);
+    expect(widget.get('.live2d-still').isVisible()).toBe(true);
     expect(widget.get('.live2d-widget').attributes('inert')).toBeUndefined();
     expect(act).toHaveBeenLastCalledWith('receive');
+    received();
+    await flushPromises();
+    expect(widget.get('.live2d-still').isVisible()).toBe(false);
   });
 
   it('removes the held pose on load failure', async () => {
