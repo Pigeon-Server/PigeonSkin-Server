@@ -34,7 +34,7 @@ const perPage = 24;
 const items = ref<TextureSummary[]>([]);
 const total = ref(0);
 const totalPages = ref(1);
-const loading = ref(false);
+const loading = ref(true);
 const loadingMore = ref(false);
 const error = ref('');
 const actionError = ref('');
@@ -593,16 +593,16 @@ onBeforeUnmount(() => {
       :aria-busy="loading"
     >
       <!-- 操作轻量报错提示 -->
-      <p v-if="actionError" class="mb-3 text-sm text-danger" role="alert">
-        {{ actionError }}
-      </p>
+      <Transition name="skinlib-message">
+        <p v-if="actionError" class="mb-3 text-sm text-danger" role="alert">{{ actionError }}</p>
+      </Transition>
 
       <!-- 首次加载骨架屏 -->
       <div v-if="loading && !items.length" class="texture-grid" aria-hidden="true">
         <div
           v-for="n in 12"
           :key="n"
-          class="texture-card animate-pulse"
+          class="texture-card motion-safe:animate-pulse"
         >
           <div class="h-[210px] w-full bg-surface-2" />
           <div class="meta space-y-2 !p-3">
@@ -617,58 +617,120 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 错误状态与重试 -->
-      <div v-else-if="error && !items.length" class="resource-error" role="alert">
-        <AppIcon name="cloud_off" />
-        <span>{{ error }}</span>
-        <AppButton class="btn-sm" @click="loadData">{{ i18n.t('common.retry') }}</AppButton>
-      </div>
+      <Transition name="skinlib-message">
+        <div v-if="error && !loading && !items.length" class="resource-error" role="alert">
+          <AppIcon name="cloud_off" />
+          <span>{{ error }}</span>
+          <AppButton class="btn-sm" @click="loadData">{{ i18n.t('common.retry') }}</AppButton>
+        </div>
+      </Transition>
 
       <!-- 材质列表网格 -->
-      <div v-else-if="items.length > 0" class="texture-grid">
+      <TransitionGroup v-if="items.length" tag="div" name="skinlib-card" class="texture-grid" appear>
         <TextureCard
-          v-for="item in items"
+          v-for="(item, index) in items"
           :key="item.id"
+          :style="{ '--skinlib-card-delay': `${Math.min(index % perPage, 7) * 22}ms` }"
           :texture="item"
           :collected="closet.has(item.id)"
           :busy="busyId === item.id"
           @collect="toggleCollect(item)"
           @uploader="handleUploaderClick"
         />
-      </div>
+      </TransitionGroup>
 
       <!-- 空状态 -->
-      <EmptyState v-else :title="i18n.t('general.noResult')" icon="search_off">
+      <EmptyState v-if="!loading && !error && !items.length" :title="i18n.t('general.noResult')" icon="search_off">
         <AppButton v-if="hasFilters" @click="resetFilters">
           {{ i18n.t('skinlib.reset') }}
         </AppButton>
       </EmptyState>
 
       <!-- 筛选切换时的轻量刷新提示：覆盖在原有结果上，不打断上面的状态链 -->
-      <div v-if="loading && items.length > 0" class="resource-refresh-status" role="status">
-        <AppIcon name="sync" class="animate-spin !text-sm" />
-        <span>{{ i18n.t('common.loading') }}</span>
-      </div>
+      <Transition name="skinlib-message">
+        <div v-if="loading && items.length > 0" class="resource-refresh-status" role="status">
+          <AppIcon name="sync" class="motion-safe:animate-spin !text-sm" />
+          <span>{{ i18n.t('common.loading') }}</span>
+        </div>
+      </Transition>
 
       <!-- 滚动加载哨兵 -->
       <div
         v-if="items.length"
         ref="sentinel"
-        class="flex min-h-14 items-center justify-center gap-2 py-4"
+        class="skinlib-sentinel min-h-14 py-4"
         aria-live="polite"
       >
-        <template v-if="loadingMore">
-          <AppIcon name="sync" class="animate-spin !text-base" />
-          <span class="text-sm text-muted">{{ i18n.t('skinlib.loading_more') }}</span>
-        </template>
-        <template v-else-if="error">
-          <span class="text-sm text-danger" role="alert">{{ error }}</span>
-          <AppButton class="btn-sm" @click="loadMore">{{ i18n.t('common.retry') }}</AppButton>
-        </template>
-        <AppButton v-else-if="hasMore" class="btn-sm" @click="loadMore">
-          {{ i18n.t('skinlib.load_more') }}
-        </AppButton>
-        <span v-else class="text-xs text-muted">{{ i18n.t('skinlib.loaded_all') }}</span>
+        <Transition name="skinlib-message">
+          <div v-if="loadingMore" key="loading-more" class="skinlib-sentinel-content">
+            <AppIcon name="sync" class="motion-safe:animate-spin !text-base" />
+            <span class="text-sm text-muted">{{ i18n.t('skinlib.loading_more') }}</span>
+          </div>
+          <div v-else-if="error" key="error" class="skinlib-sentinel-content">
+            <span class="text-sm text-danger" role="alert">{{ error }}</span>
+            <AppButton class="btn-sm" @click="loadMore">{{ i18n.t('common.retry') }}</AppButton>
+          </div>
+          <div v-else-if="hasMore" key="more" class="skinlib-sentinel-content">
+            <AppButton class="btn-sm" @click="loadMore">{{ i18n.t('skinlib.load_more') }}</AppButton>
+          </div>
+          <div v-else key="end" class="skinlib-sentinel-content text-xs text-muted">
+            {{ i18n.t('skinlib.loaded_all') }}
+          </div>
+        </Transition>
       </div>
     </section>
   </div>
 </template>
+
+<style scoped>
+.skinlib-sentinel {
+  display: grid;
+  place-items: center;
+}
+
+.skinlib-sentinel-content {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skinlib-card-enter-active {
+    transition: opacity 220ms ease-out, translate 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
+    transition-delay: var(--skinlib-card-delay, 0ms);
+  }
+
+  .skinlib-card-enter-from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+
+  .skinlib-card-enter-active:focus-within {
+    opacity: 1;
+    translate: none;
+    transition: none;
+  }
+
+  .skinlib-message-enter-active,
+  .skinlib-message-leave-active {
+    transition: opacity 160ms ease, translate 160ms ease;
+  }
+
+  .skinlib-message-enter-from,
+  .skinlib-message-leave-to {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.skinlib-message-leave-active {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resource-gallery {
+    transition: none;
+  }
+}
+</style>

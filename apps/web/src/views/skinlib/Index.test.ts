@@ -313,6 +313,25 @@ describe('Skinlib Index View', () => {
     expect(wrapper.text()).toContain('加载更多');
   });
 
+  it('stages new cards without remounting cards already visible', async () => {
+    listMock.mockImplementation(async (params) => {
+      const page = params?.page ?? 1;
+      const items = Array.from({ length: 24 }, (_, index) => textureSummary((page - 1) * 24 + index + 1));
+      return { items, total: 48, totalPages: 2, page, perPage: 24 };
+    });
+    const wrapper = mountIndex();
+    await settle();
+    const first = wrapper.get('[data-id="1"]').element;
+    const delay = (id: number) => wrapper.get<HTMLElement>(`[data-id="${id}"]`).element.style.getPropertyValue('--skinlib-card-delay');
+    expect([delay(1), delay(2), delay(24)]).toEqual(['0ms', '22ms', '154ms']);
+
+    FakeIntersectionObserver.instances[0]!.emit();
+    await settle();
+    expect(wrapper.get('[data-id="1"]').element).toBe(first);
+    expect([delay(25), delay(26), delay(48)]).toEqual(['0ms', '22ms', '154ms']);
+    wrapper.unmount();
+  });
+
   it('loads the next page when the sentinel enters the viewport and syncs the page into the URL', async () => {
     const wrapper = mountIndex();
     await settle();
