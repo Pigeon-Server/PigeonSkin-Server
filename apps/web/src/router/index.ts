@@ -10,6 +10,7 @@ export const router = createRouter({
     { path: '/account/security', meta: { requiresAuth: true, title: 'security.title' }, component: () => import('@/views/user/Security.vue') },
     { path: '/account/devices', alias: '/user/devices', meta: { requiresAuth: true, title: 'devices.title' }, component: () => import('@/views/user/Devices.vue') },
     { path: '/auth/two-factor', meta: { layout: 'auth', title: 'security.two_factor' }, component: () => import('@/views/auth/TwoFactor.vue') },
+    { path: '/auth/session-recovery', meta: { layout: 'auth', title: 'common.retry' }, component: () => import('@/views/auth/SessionRecovery.vue') },
     { path: '/auth/exchange', meta: { layout: 'auth', title: 'auth.login' }, component: () => import('@/views/auth/OAuthCallback.vue') },
     { path: '/manual/:slug?', meta: { layout: 'manual', title: 'manual.title' }, component: () => import('@/views/Manual.vue') },
     { path: '/', component: () => import('@/views/Home.vue') },
@@ -158,8 +159,14 @@ router.beforeEach(async (to) => {
   const initializing = to.path === '/auth/initialize';
   const security = to.path === '/account/security';
   const profile = to.matched.some(record => (record.aliasOf ?? record).path === '/profile');
-  if (initializing || ((needsAuth || needsAdmin) && !session.loaded.value)) await session.fetchSession(initializing);
+  if (needsAuth || needsAdmin || initializing) {
+    if (!session.loaded.value) await session.initAuth();
+    else if (initializing || session.recoveryNeeded.value) await session.fetchSession(true);
+  }
   const user = session.user.value;
+  if ((needsAuth || needsAdmin) && !user && session.recoveryNeeded.value) {
+    return { path: '/auth/session-recovery', query: { redirect: to.fullPath }, replace: true };
+  }
   if ((needsAuth || needsAdmin) && !user) return { path: '/login', query: { redirect: to.fullPath } };
   if (initializing && user && !user.needsInitialization) return { path: '/user', replace: true };
   if ((needsAuth || needsAdmin) && user?.needsInitialization && !initializing && !security) return { path: '/auth/initialize', query: { redirect: to.fullPath } };
