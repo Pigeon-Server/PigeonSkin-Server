@@ -43,6 +43,39 @@ describe('TextureMediaImage', () => {
     wrapper.unmount();
   });
 
+  it('tracks public image loading and failure separately from the list request', async () => {
+    const wrapper = mount(TextureMediaImage, { props: { path, alt: 'test', privateTexture: false } });
+    expect(wrapper.attributes('data-media-state')).toBe('loading');
+    await wrapper.trigger('load');
+    expect(wrapper.attributes('data-media-state')).toBe('ready');
+
+    const previous = wrapper.element;
+    await wrapper.setProps({ path: '/preview/another' });
+    expect(wrapper.element).not.toBe(previous);
+    expect(wrapper.attributes('data-media-state')).toBe('loading');
+    previous.dispatchEvent(new Event('load'));
+    await flushPromises();
+    expect(wrapper.attributes('data-media-state')).toBe('loading');
+    await wrapper.trigger('error');
+    expect(wrapper.attributes('data-media-state')).toBe('error');
+    expect(requestBlob).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('recognizes an already cached image even without a new load event', async () => {
+    const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+    const width = vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(64);
+    try {
+      const wrapper = mount(TextureMediaImage, { props: { path, alt: 'test', privateTexture: false } });
+      await flushPromises();
+      expect(wrapper.attributes('data-media-state')).toBe('ready');
+      wrapper.unmount();
+    } finally {
+      complete.mockRestore();
+      width.mockRestore();
+    }
+  });
+
   it('loads private images with authenticated fetch and revokes their URLs on logout', async () => {
     const wrapper = mount(TextureMediaImage, { props: { path, alt: 'test', privateTexture: true } });
     expect(wrapper.attributes('src')).toBeUndefined();
@@ -70,25 +103,32 @@ describe('TextureMediaImage', () => {
     vi.stubGlobal('IntersectionObserver', class {
       constructor(callback: IntersectionObserverCallback) { observed = callback; }
       observe = observe;
+      unobserve = vi.fn();
       disconnect = vi.fn();
     });
     let complete: (value: Blob) => void = () => {};
     requestBlob.mockReturnValueOnce(new Promise<Blob>(resolve => { complete = resolve; }));
     const wrapper = mount(TextureMediaImage, { props: { path, alt: 'test', privateTexture: true, lazy: true } });
+    await flushPromises();
     expect(observe).toHaveBeenCalledWith(wrapper.element);
     expect(requestBlob).not.toHaveBeenCalled();
     expect(wrapper.classes()).toContain('invisible');
+    expect(wrapper.attributes('data-media-state')).toBe('idle');
 
-    observed?.([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+    observed?.([{ target: wrapper.element, isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
     await flushPromises();
     expect(requestBlob).toHaveBeenCalledTimes(1);
     expect(wrapper.attributes('src')).toBeUndefined();
     expect(wrapper.classes()).toContain('invisible');
+    expect(wrapper.attributes('data-media-state')).toBe('loading');
 
     complete(new Blob(['preview bytes'], { type: 'image/png' }));
     await flushPromises();
     expect(wrapper.attributes('src')).toBe('blob:private-texture');
     expect(wrapper.classes()).not.toContain('invisible');
+    expect(wrapper.attributes('data-media-state')).toBe('loading');
+    await wrapper.trigger('load');
+    expect(wrapper.attributes('data-media-state')).toBe('ready');
     wrapper.unmount();
   });
 
@@ -111,6 +151,7 @@ describe('TextureMediaImage', () => {
     expect(wrapper.attributes('src')).toBeUndefined();
     expect(createUrl).not.toHaveBeenCalled();
     expect(wrapper.classes()).not.toContain('invisible');
+    expect(wrapper.attributes('data-media-state')).toBe('error');
     wrapper.unmount();
   });
 });
