@@ -1,5 +1,6 @@
 import { type Bindings } from './../src/core/env.ts';
 import { issueTokensFor } from './../src/core/session.ts';
+import { LIMITS } from '@pigeon-skin/shared';
 import { beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { env, createExecutionContext, waitOnExecutionContext, fetchMock } from 'cloudflare:test';
 import { hashPassword, hashToken } from '@pigeon-skin/auth';
@@ -108,9 +109,16 @@ describe('two-factor authentication', () => {
     const nextCode = await totp(result.secret, Math.floor(Date.now() / 30000) + 1);
     const verified = await call('/api/v1/auth/2fa/verify', { method: 'totp', code: nextCode }, pending);
     expect(verified.status).toBe(200);
-    const verifiedBody = await verified.json<{ id: number; redirect: string; accessToken: string }>();
+    const verifiedBody = await verified.json<{ id: number; redirect: string; accessToken: string; refreshToken: string }>();
     expect(verifiedBody).toMatchObject({ id: uid, redirect: '/connect/device' });
     expect((await call('/api/v1/auth/session', undefined, verifiedBody.accessToken)).status).toBe(200);
+    const row = await env.DB.prepare('SELECT created_at, expires_at, absolute_expires_at FROM sessions WHERE id = ?')
+      .bind(await hashToken(verifiedBody.refreshToken)).first<{ created_at: number; expires_at: number; absolute_expires_at: number }>();
+    expect(row!.expires_at - row!.created_at).toBe(LIMITS.sessionRememberSeconds * 1000);
+    expect(row!.absolute_expires_at).toBe(row!.expires_at);
+    const refreshed = await call('/api/v1/auth/refresh', { refreshToken: verifiedBody.refreshToken }, '');
+    expect(refreshed.status).toBe(200);
+    expect(await refreshed.json()).toMatchObject({ refreshToken: verifiedBody.refreshToken, user: { id: uid } });
     expect((await call('/api/v1/auth/2fa/verify', { method: 'totp', code: nextCode }, pending)).status).toBe(401);
   });
   it('atomically consumes recovery codes and rejects concurrent challenge replay', async () => {

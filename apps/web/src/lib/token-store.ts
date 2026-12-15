@@ -85,20 +85,21 @@ function emit(grant: TokenGrant | null): void {
 }
 
 let inflight: Promise<TokenGrant | null> | null = null;
+let inflightRefresh = '';
 
 /**
  * 用 refresh token 换新 access token（并发单飞）。
  * 成功返回令牌组并更新存储；失败返回 null。只有服务端**确定性拒绝**这份
- * 凭据时才清空本地状态（触发登出）：401 = 会话已撤销/空闲或绝对过期，
- * 422 = 令牌形状非法（本地存储损坏），留着也换不出令牌。其余失败
+ * 凭据时才清空本地状态（触发登出）。检查应用错误码，避免把边缘或代理
+ * 返回的同状态码 HTML 错当成会话过期。其余失败
  * （429 限流、5xx、WAF 拦截、网络抖动）保留本地令牌 —— 重启浏览器后的
  * 一次瞬时错误不应把还活着的"记住我"会话在客户端提前作废。
  */
 export function refreshTokens(): Promise<TokenGrant | null> {
-  if (inflight) return inflight;
   const refresh = readRefreshToken();
   if (!refresh) return Promise.resolve(null);
-  inflight = (async () => {
+  if (inflight && inflightRefresh === refresh) return inflight;
+  const pending = (async () => {
     try {
       const response = await fetch('/api/v1/auth/refresh', {
         method: 'POST',
@@ -107,10 +108,15 @@ export function refreshTokens(): Promise<TokenGrant | null> {
         signal: AbortSignal.timeout(30000),
       });
       if (!response.ok) {
-        if (response.status === 401 || response.status === 422) { clearTokens(); emit(null); }
+        if (response.status === 401 || response.status === 422) {
+          const body = await response.json().catch(() => null) as { error?: string } | null;
+          const rejected = response.status === 401 ? body?.error === 'common.unauthorized' : body?.error === 'common.invalid_request';
+          if (rejected && readRefreshToken() === refresh) { clearTokens(); emit(null); }
+        }
         return null;
       }
       const grant = await response.json() as TokenGrant;
+      if (!grant?.accessToken || !grant.refreshToken || !grant.user || readRefreshToken() !== refresh) return null;
       saveTokens(grant.accessToken, grant.refreshToken);
       emit(grant);
       return grant;
@@ -119,6 +125,10 @@ export function refreshTokens(): Promise<TokenGrant | null> {
       return null;
     }
   })();
-  inflight.finally(() => { inflight = null; });
-  return inflight;
+  inflight = pending;
+  inflightRefresh = refresh;
+  void pending.finally(() => {
+    if (inflight === pending) { inflight = null; inflightRefresh = ''; }
+  });
+  return pending;
 }

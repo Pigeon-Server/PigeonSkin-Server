@@ -69,7 +69,7 @@ describe('refreshTokens 失败语义', () => {
 
   it('401/422：确定性拒绝凭据，清空令牌并广播登出', async () => {
     for (const status of [401, 422]) {
-      const { store } = await boot(async () => new Response(null, { status }));
+      const { store } = await boot(async () => Response.json({ error: status === 401 ? 'common.unauthorized' : 'common.invalid_request' }, { status }));
       const events: unknown[] = [];
       const unsubscribe = store.onAuthChanged(grant => events.push(grant));
       expect(await store.refreshTokens()).toBeNull();
@@ -78,6 +78,27 @@ describe('refreshTokens 失败语义', () => {
       expect(localStorage.getItem('ps_web_rt')).toBeNull();
       expect(events).toEqual([null]);
     }
+  });
+
+  it('代理错误页即使是 401/422 也不注销会话', async () => {
+    for (const status of [401, 422]) {
+      const { store } = await boot(async () => new Response('<html>Unavailable</html>', { status }));
+      expect(await store.refreshTokens()).toBeNull();
+      expect(store.readRefreshToken()).toBe(REFRESH_TOKEN);
+    }
+  });
+
+  it('手动登出后，已发出的刷新响应不能恢复旧会话', async () => {
+    let finish!: (response: Response) => void;
+    const { store } = await boot(() => new Promise(resolve => { finish = resolve; }));
+    const refreshing = store.refreshTokens();
+    const listener = vi.fn();
+    store.onAuthChanged(listener);
+    store.clearTokens();
+    finish(Response.json(grantBody()));
+    expect(await refreshing).toBeNull();
+    expect(store.readRefreshToken()).toBe('');
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it('429/403/5xx：瞬时失败保留令牌，不触发登出', async () => {

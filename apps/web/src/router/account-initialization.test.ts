@@ -4,7 +4,7 @@ const fixtures = vi.hoisted(() => ({
   guard: null as null | ((route: { path: string; fullPath: string; matched: Array<{ path: string; meta: { requiresAuth: boolean } }> }) => Promise<unknown>),
   session: {
     user: { value: null as null | { email: string; needsInitialization: boolean } },
-    loaded: { value: true }, isAdmin: { value: false }, fetchSession: vi.fn(),
+    loaded: { value: true }, recoveryNeeded: { value: false }, isAdmin: { value: false }, fetchSession: vi.fn(),
   },
 }));
 vi.mock('vue-router', () => ({
