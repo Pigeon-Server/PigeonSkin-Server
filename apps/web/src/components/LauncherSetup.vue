@@ -44,7 +44,9 @@ onBeforeUnmount(() => clearTimeout(timer));
         <code class="ml-2 break-all text-xs text-brand-600">{{ root }}</code>
       </p>
       <p class="text-sm text-muted">{{ i18n.t('integration.launcher.hint') }}</p>
-      <p v-if="error" class="text-xs text-danger" role="alert">{{ error }}</p>
+      <Transition name="app-message">
+        <p v-if="error" class="text-xs text-danger" role="alert">{{ error }}</p>
+      </Transition>
     </div>
     <footer class="flex flex-wrap gap-2 border-t border-line bg-surface-2 px-4 py-3">
       <AppButton

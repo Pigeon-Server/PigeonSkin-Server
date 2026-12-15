@@ -231,7 +231,11 @@ defineExpose({ capture });
         <AppButton class="btn-icon btn-sm" :disabled="loading || failed || backgroundLoading" :loading="saving" :aria-label="i18n.t('skinlib.capture')" @click="downloadCapture"><AppIcon name="photo_camera" /></AppButton>
       </div>
     </div>
-    <p v-if="backgroundError" class="flex items-center gap-2 px-3 py-2 text-xs text-danger" role="alert">{{ i18n.t('skinlib.background_failed') }}<AppButton class="btn-sm" @click="applyBackground">{{ i18n.t('common.retry') }}</AppButton></p>
-    <p v-if="captureError" class="px-3 py-2 text-xs text-danger" role="alert">{{ i18n.t('skinlib.capture_failed') }}</p>
+    <Transition name="app-message">
+      <p v-if="backgroundError" class="flex items-center gap-2 px-3 py-2 text-xs text-danger" role="alert">{{ i18n.t('skinlib.background_failed') }}<AppButton class="btn-sm" @click="applyBackground">{{ i18n.t('common.retry') }}</AppButton></p>
+    </Transition>
+    <Transition name="app-message">
+      <p v-if="captureError" class="px-3 py-2 text-xs text-danger" role="alert">{{ i18n.t('skinlib.capture_failed') }}</p>
+    </Transition>
   </div>
 </template>

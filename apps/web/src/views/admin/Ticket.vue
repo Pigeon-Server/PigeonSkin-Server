@@ -248,21 +248,25 @@ onBeforeUnmount(() => {
     </div>
   </PageHeader>
 
-  <AppAlert v-if="notice" variant="success">
-    <div class="flex items-center justify-between gap-3">
-      <span>{{ notice }}</span>
-      <button type="button" class="opacity-70 hover:opacity-100" @click="notice = ''">
-        <AppIcon name="close" class="!text-base" />
-      </button>
-    </div>
-  </AppAlert>
+  <Transition name="app-message">
+    <AppAlert v-if="notice" variant="success">
+      <div class="flex items-center justify-between gap-3">
+        <span>{{ notice }}</span>
+        <button type="button" class="opacity-70 hover:opacity-100" @click="notice = ''">
+          <AppIcon name="close" class="!text-base" />
+        </button>
+      </div>
+    </AppAlert>
+  </Transition>
 
-  <AppAlert v-if="error" variant="danger">
-    <div class="flex items-center justify-between gap-3">
-      <span>{{ error }}</span>
-      <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton>
-    </div>
-  </AppAlert>
+  <Transition name="app-message">
+    <AppAlert v-if="error" variant="danger">
+      <div class="flex items-center justify-between gap-3">
+        <span>{{ error }}</span>
+        <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton>
+      </div>
+    </AppAlert>
+  </Transition>
 
   <AppSkeleton v-if="loading && !data" variant="detail" :count="4" />
 

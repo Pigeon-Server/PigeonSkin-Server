@@ -53,9 +53,11 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); });
       {{ i18n.t('sanitize.remaining', { count: i18n.n(status.pending) }) }}
     </p>
     <p v-else-if="status" class="mt-3 text-sm text-muted" role="status">{{ i18n.t('sanitize.complete') }}</p>
-    <p v-if="error" class="mt-3 text-sm text-danger" role="alert">
-      {{ error }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton>
-    </p>
+    <Transition name="app-message">
+      <p v-if="error" class="mt-3 text-sm text-danger" role="alert">
+        {{ error }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton>
+      </p>
+    </Transition>
     <p class="mt-3 text-xs leading-5 text-muted">{{ i18n.t('sanitize.hint') }}</p>
   </section>
 </template>

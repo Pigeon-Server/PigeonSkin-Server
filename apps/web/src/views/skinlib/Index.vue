@@ -604,12 +604,11 @@ onBeforeUnmount(() => {
     <!-- 材质画廊展示区 -->
     <section
       class="resource-gallery"
-      :class="{ 'resource-gallery-refreshing': loading && items.length > 0 }"
       :aria-label="i18n.t('general.skinlib')"
       :aria-busy="loading"
     >
       <!-- 操作轻量报错提示 -->
-      <Transition name="skinlib-message">
+      <Transition name="app-message">
         <p v-if="actionError" class="mb-3 text-sm text-danger" role="alert">{{ actionError }}</p>
       </Transition>
 
@@ -633,7 +632,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 错误状态与重试 -->
-      <Transition name="skinlib-message">
+      <Transition name="app-message">
         <div v-if="error && !loading && !items.length" class="resource-error" role="alert">
           <AppIcon name="cloud_off" />
           <span>{{ error }}</span>
@@ -642,11 +641,11 @@ onBeforeUnmount(() => {
       </Transition>
 
       <!-- 材质列表网格 -->
-      <TransitionGroup v-if="items.length" tag="div" name="skinlib-card" class="texture-grid" appear>
+      <TransitionGroup v-if="items.length" tag="div" name="skinlib-card" type="animation" class="texture-grid" appear>
         <TextureCard
           v-for="(item, index) in items"
           :key="item.id"
-          :style="{ '--skinlib-card-delay': `${Math.min(index % perPage, 7) * 22}ms` }"
+          :style="{ '--skinlib-card-delay': `${(index % perPage) * 48}ms` }"
           :texture="item"
           :collected="closet.has(item.id)"
           :busy="busyId === item.id"
@@ -663,7 +662,7 @@ onBeforeUnmount(() => {
       </EmptyState>
 
       <!-- 筛选切换时的轻量刷新提示：覆盖在原有结果上，不打断上面的状态链 -->
-      <Transition name="skinlib-message">
+      <Transition name="app-message">
         <div v-if="loading && items.length > 0" class="resource-refresh-status" role="status">
           <AppIcon name="sync" class="motion-safe:animate-spin !text-sm" />
           <span>{{ i18n.t('common.loading') }}</span>
@@ -677,7 +676,7 @@ onBeforeUnmount(() => {
         class="skinlib-sentinel min-h-14 py-4"
         aria-live="polite"
       >
-        <Transition name="skinlib-message">
+        <Transition name="app-message">
           <div v-if="loadingMore" key="loading-more" class="skinlib-sentinel-content">
             <AppIcon name="sync" class="motion-safe:animate-spin !text-base" />
             <span class="text-sm text-muted">{{ i18n.t('skinlib.loading_more') }}</span>
@@ -713,35 +712,24 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: no-preference) {
   .skinlib-card-enter-active {
-    transition: opacity 220ms ease-out, translate 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
-    transition-delay: var(--skinlib-card-delay, 0ms);
+    animation: skinlib-card-in 160ms cubic-bezier(0.2, 0.7, 0.3, 1) var(--skinlib-card-delay, 0ms) both;
   }
 
-  .skinlib-card-enter-from {
-    opacity: 0;
-    translate: 0 8px;
+  @keyframes skinlib-card-in {
+    from {
+      opacity: 0;
+      translate: 0 10px;
+    }
+    to {
+      opacity: 1;
+      translate: none;
+    }
   }
 
   .skinlib-card-enter-active:focus-within {
-    opacity: 1;
-    translate: none;
-    transition: none;
+    animation: none;
   }
 
-  .skinlib-message-enter-active,
-  .skinlib-message-leave-active {
-    transition: opacity 160ms ease, translate 160ms ease;
-  }
-
-  .skinlib-message-enter-from,
-  .skinlib-message-leave-to {
-    opacity: 0;
-    translate: 0 6px;
-  }
-}
-
-.skinlib-message-leave-active {
-  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

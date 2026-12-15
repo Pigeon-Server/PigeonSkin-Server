@@ -234,19 +234,21 @@ onBeforeUnmount(() => cancelAnimationFrame(scoreAnimation));
     </div>
   </PageHeader>
 
-  <AppAlert v-if="notice" variant="success">
-    <div class="flex items-center justify-between gap-3">
-      <span>{{ notice }}</span>
-      <button
-        type="button"
-        class="opacity-70 hover:opacity-100 text-sm"
-        :aria-label="i18n.t('common.close')"
-        @click="notice = ''"
-      >
-        <AppIcon name="close" class="!text-base" />
-      </button>
-    </div>
-  </AppAlert>
+  <Transition name="app-message">
+    <AppAlert v-if="notice" variant="success">
+      <div class="flex items-center justify-between gap-3">
+        <span>{{ notice }}</span>
+        <button
+          type="button"
+          class="opacity-70 hover:opacity-100 text-sm"
+          :aria-label="i18n.t('common.close')"
+          @click="notice = ''"
+        >
+          <AppIcon name="close" class="!text-base" />
+        </button>
+      </div>
+    </AppAlert>
+  </Transition>
 
   <AppAlert v-if="isEmailUnverified" variant="warning">
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -406,12 +408,14 @@ onBeforeUnmount(() => cancelAnimationFrame(scoreAnimation));
           </div>
         </header>
 
-        <AppAlert v-if="error" variant="danger" class="m-4">
-          <div class="flex items-center justify-between gap-3">
-            <span>{{ error }}</span>
-            <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton>
-          </div>
-        </AppAlert>
+        <Transition name="app-message">
+          <AppAlert v-if="error" variant="danger" class="m-4">
+            <div class="flex items-center justify-between gap-3">
+              <span>{{ error }}</span>
+              <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton>
+            </div>
+          </AppAlert>
+        </Transition>
 
         <AppSkeleton v-if="loading && !info" variant="stats" :count="2" :columns="2" class="p-4 sm:p-5" />
 
@@ -577,12 +581,14 @@ onBeforeUnmount(() => cancelAnimationFrame(scoreAnimation));
         </div>
       </section>
 
-      <AppAlert v-if="mojangError" variant="danger">
-        <div class="flex items-center justify-between gap-3">
-          <span>{{ mojangError }}</span>
-          <AppButton class="btn-sm" @click="loadMojang">{{ i18n.t('common.retry') }}</AppButton>
-        </div>
-      </AppAlert>
+      <Transition name="app-message">
+        <AppAlert v-if="mojangError" variant="danger">
+          <div class="flex items-center justify-between gap-3">
+            <span>{{ mojangError }}</span>
+            <AppButton class="btn-sm" @click="loadMojang">{{ i18n.t('common.retry') }}</AppButton>
+          </div>
+        </AppAlert>
+      </Transition>
     </div>
   </div>
 

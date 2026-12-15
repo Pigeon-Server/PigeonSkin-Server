@@ -191,8 +191,12 @@ onMounted(load);
       </AppButton>
     </div>
 
-    <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
-    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+    <Transition name="app-message">
+      <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    </Transition>
+    <Transition name="app-message">
+      <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+    </Transition>
 
     <AppSkeleton v-if="loading && !tabHasData" variant="table" :columns="7" :count="8" />
 

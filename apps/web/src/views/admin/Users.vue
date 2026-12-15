@@ -195,10 +195,14 @@ onMounted(load);
       {{ i18n.t('general.search') }}
     </AppButton>
   </AppForm>
-  <p v-if="error && !open && !sessionsOpen && !closetOpen" class="alert alert-danger" role="alert">
-    {{ error }}
-  </p>
-  <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+  <Transition name="app-message">
+    <p v-if="error && !open && !sessionsOpen && !closetOpen" class="alert alert-danger" role="alert">
+      {{ error }}
+    </p>
+  </Transition>
+  <Transition name="app-message">
+    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+  </Transition>
   <AppSkeleton v-if="loading && !items.length" variant="table" :count="6" />
   <div v-else class="panel !p-0 overflow-x-auto aria-busy:opacity-60 aria-busy:cursor-progress" :aria-busy="loading">
     <table class="table">
@@ -328,7 +332,9 @@ onMounted(load);
       <div v-if="editing" class="flex items-center gap-2"><AppCheckbox v-model="form.emailVerified" :label="i18n.t('admin.verified')" /><span>{{ i18n.t('admin.verified') }}</span></div>
       <div v-if="editing" class="flex items-center gap-2"><AppCheckbox v-model="form.reportingDisabled" :label="i18n.t('admin.reporting_disabled')" /><span>{{ i18n.t('admin.reporting_disabled') }}</span></div>
       <div v-if="editing" class="flex items-center gap-2"><AppCheckbox v-model="form.commentsDisabled" :label="i18n.t('admin.comments_disabled')" /><span>{{ i18n.t('admin.comments_disabled') }}</span></div>
-      <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+      <Transition name="app-message">
+        <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+      </Transition>
       <div class="flex justify-end">
         <AppButton type="submit" class="btn-primary" :loading="busy">
           {{ i18n.t('common.save') }}
@@ -337,7 +343,9 @@ onMounted(load);
     </AppForm>
   </AppDialog>
   <AppDialog v-model="sessionsOpen" :title="i18n.t('admin.sessions_title')" :busy="busy">
-    <p v-if="error" class="alert alert-danger">{{ error }}</p>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger">{{ error }}</p>
+    </Transition>
     <p v-if="busy">{{ i18n.t('common.loading') }}</p>
     <div v-for="s in sessions" :key="s.id" class="border-b border-line py-3 text-xs">
       <p class="font-medium">{{ s.ip || i18n.t('common.none') }}</p>
@@ -352,7 +360,9 @@ onMounted(load);
     </AppButton>
   </AppDialog>
   <AppDialog v-model="closetOpen" :title="i18n.t('admin.closet_manage')" :busy="busy">
-    <p v-if="error" class="alert alert-danger">{{ error }}</p>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger">{{ error }}</p>
+    </Transition>
     <AppForm class="flex gap-2 mb-3" @submit.prevent="addCloset">
       <AppNumberField v-model="textureId" :min="1" :aria-label="i18n.t('admin.texture_id')" :placeholder="i18n.t('admin.texture_id')" required />
       <AppButton type="submit" class="btn-primary" :loading="busy">

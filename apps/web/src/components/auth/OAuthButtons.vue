@@ -39,10 +39,12 @@ onMounted(load);
       <span>{{ i18n.t('auth.third_party') }}</span>
       <span class="h-px flex-1 bg-line" />
     </div>
-    <p v-if="error" class="mt-3 text-xs text-danger" role="alert">
-      {{ error }}
-      <AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton>
-    </p>
+    <Transition name="app-message">
+      <p v-if="error" class="mt-3 text-xs text-danger" role="alert">
+        {{ error }}
+        <AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton>
+      </p>
+    </Transition>
     <div
       v-if="loading"
       class="skeleton h-9 mt-3 rounded"

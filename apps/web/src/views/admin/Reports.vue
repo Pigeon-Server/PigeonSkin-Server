@@ -78,7 +78,9 @@ onMounted(load);
       </AppButton>
     </div>
 
-    <p v-if="errMsg" class="alert alert-danger">{{ errMsg }}</p>
+    <Transition name="app-message">
+      <p v-if="errMsg" class="alert alert-danger">{{ errMsg }}</p>
+    </Transition>
 
     <AppSkeleton v-if="loading && !items.length" variant="table" :count="6" />
     <div v-else-if="items.length" class="overflow-x-auto rounded-xl border border-line bg-surface aria-busy:opacity-60 aria-busy:cursor-progress" :aria-busy="loading">

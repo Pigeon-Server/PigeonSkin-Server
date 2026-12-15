@@ -45,7 +45,9 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); });
     <p v-if="status?.running" class="mt-3 flex items-center gap-2 text-sm text-muted" role="status"><AppIcon name="sync" class="animate-spin" />{{ i18n.t(status.error ? 'resources.retrying' : 'resources.phases.' + status.phase) }}</p>
     <p v-else-if="status?.error" class="mt-3 text-sm text-danger" role="status">{{ i18n.t('resources.sync_failed') }}</p>
     <p v-if="status?.pending" class="mt-3 text-sm text-muted" role="status">{{ i18n.t('resources.remaining', { count: i18n.n(status.pending) }) }}</p>
-    <p v-if="error" class="mt-3 text-sm text-danger" role="alert">{{ error }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    <Transition name="app-message">
+      <p v-if="error" class="mt-3 text-sm text-danger" role="alert">{{ error }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    </Transition>
     <p class="mt-3 text-xs leading-5 text-muted">{{ i18n.t('resources.schedule_hint') }}</p>
   </section>
 </template>

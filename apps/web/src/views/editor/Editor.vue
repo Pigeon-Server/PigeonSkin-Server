@@ -165,7 +165,9 @@ onBeforeUnmount(() => { removeEventListener('message', onMessage); window.clearT
       <div class="flex items-center gap-3"><button class="btn btn-sm" @click="goBack">{{ i18n.t('general.back') }}</button><span class="font-medium">{{ initialName }}</span><span v-if="dirty" class="text-xs text-muted">{{ i18n.t('editor.unsaved') }}</span></div>
       <div class="flex items-center gap-2"><span v-if="busy" class="text-sm text-muted">{{ i18n.t('editor.saving') }}</span><button class="btn btn-primary btn-sm" :disabled="busy" @click="frameCommand('save')">{{ i18n.t('common.save') }}</button></div>
     </header>
-    <p v-if="error" class="alert alert-danger m-2">{{ error }}</p>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger m-2">{{ error }}</p>
+    </Transition>
     <iframe ref="frame" :title="i18n.t('editor.frame_title')" :src="`/blockbench/index.html?editor=1&site_lang=${blockbenchLanguage}`" class="min-h-0 w-full flex-1 border-0" @load="onFrameLoad" />
     <div v-if="saveDialog" class="absolute inset-0 z-[120] flex items-center justify-center bg-slate-950/70 p-6">
       <section class="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-2xl">

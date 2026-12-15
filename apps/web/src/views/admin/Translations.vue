@@ -102,11 +102,15 @@ onMounted(load);
       :placeholder="i18n.t('general.search')"
     />
   </div>
-  <p v-if="error" class="alert alert-danger" role="alert">
-    {{ error }}
-    <AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton>
-  </p>
-  <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+  <Transition name="app-message">
+    <p v-if="error" class="alert alert-danger" role="alert">
+      {{ error }}
+      <AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton>
+    </p>
+  </Transition>
+  <Transition name="app-message">
+    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+  </Transition>
   <AppSkeleton v-if="loading && !items.length" variant="table" :count="8" />
   <div v-else class="panel !p-0 overflow-x-auto max-h-[70vh] aria-busy:opacity-60 aria-busy:cursor-progress" :aria-busy="loading">
     <table class="table">
@@ -149,7 +153,9 @@ onMounted(load);
       <p class="font-mono text-xs text-muted">{{ selected }}</p>
       <label for="translation-value">{{ i18n.t('admin.translation_value') }}</label>
       <AppInput id="translation-value" v-model="edit" multiline class="min-h-40" required />
-      <p v-if="error" class="alert alert-danger">{{ error }}</p>
+      <Transition name="app-message">
+        <p v-if="error" class="alert alert-danger">{{ error }}</p>
+      </Transition>
       <AppButton type="submit" class="btn-primary" :loading="busy">
         {{ i18n.t('common.save') }}
       </AppButton>

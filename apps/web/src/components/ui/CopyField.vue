@@ -61,6 +61,8 @@ function drag(event: DragEvent) {
         {{ i18n.t(copied ? 'common.copied' : 'common.copy') }}
       </AppButton>
     </div>
-    <p v-if="error" class="mt-1 text-xs text-danger" role="alert">{{ error }}</p>
+    <Transition name="app-message">
+      <p v-if="error" class="mt-1 text-xs text-danger" role="alert">{{ error }}</p>
+    </Transition>
   </div>
 </template>

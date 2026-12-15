@@ -26,7 +26,9 @@ onMounted(load);
 </script>
 <template>
   <section class="space-y-4">
-    <p v-if="error" class="alert alert-danger" role="alert">{{ error }} <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger" role="alert">{{ error }} <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    </Transition>
     <AppSkeleton v-if="loading && !items.length" variant="list" :count="3" />
     <p v-else-if="!items.length && !error" class="panel text-muted">{{ i18n.t('connect.no_apps') }}</p>
     <div v-else class="panel divide-y divide-line !py-0 aria-busy:opacity-60 aria-busy:cursor-progress" :aria-busy="loading">

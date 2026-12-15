@@ -59,8 +59,12 @@ onMounted(load);
       <AppSelect v-model="status" class="max-w-48" :options="[{ value: '', label: i18n.t('admin.comment_all_status') }, ...['published', 'pending', 'rejected', 'deleted'].map(value => ({ value, label: i18n.t(`comments.status_${value}`) }))]" @change="changeStatus" />
       <span class="text-sm text-muted">{{ i18n.t('common.count', { count: i18n.n(total) }) }}</span>
     </div>
-    <p v-if="notice" class="alert alert-success">{{ notice }}</p>
-    <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    <Transition name="app-message">
+      <p v-if="notice" class="alert alert-success">{{ notice }}</p>
+    </Transition>
+    <Transition name="app-message">
+      <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    </Transition>
 
     <AppSkeleton v-if="loading && !items.length" variant="table" :count="6" /><div v-else class="overflow-x-auto rounded-xl border border-line bg-surface aria-busy:opacity-60 aria-busy:cursor-progress" :aria-busy="loading">
       <table class="table">

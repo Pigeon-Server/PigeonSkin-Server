@@ -146,13 +146,19 @@ onBeforeUnmount(() => { requestId++; clearTimeout(pendingTimer); });
           {{ i18n.t(posting ? 'comments.publishing' : 'comments.submit') }}
         </AppButton>
       </div>
-      <p v-if="formError" class="mt-2 text-sm text-danger" role="alert">{{ formError }}</p>
+      <Transition name="app-message">
+        <p v-if="formError" class="mt-2 text-sm text-danger" role="alert">{{ formError }}</p>
+      </Transition>
     </AppForm>
-    <p v-if="notice" class="mb-3 text-sm text-success" role="status">{{ notice }}</p>
-    <p v-if="listError" class="mb-3 text-sm text-danger" role="alert">
-      {{ listError }}
-      <AppButton class="btn-sm ml-2" @click="load()">{{ i18n.t('common.retry') }}</AppButton>
-    </p>
+    <Transition name="app-message">
+      <p v-if="notice" class="mb-3 text-sm text-success" role="status">{{ notice }}</p>
+    </Transition>
+    <Transition name="app-message">
+      <p v-if="listError" class="mb-3 text-sm text-danger" role="alert">
+        {{ listError }}
+        <AppButton class="btn-sm ml-2" @click="load()">{{ i18n.t('common.retry') }}</AppButton>
+      </p>
+    </Transition>
     <AppSkeleton v-if="loading && !items.length" variant="list" :count="3" />
     <div v-else-if="items.length" class="divide-y divide-line aria-busy:opacity-60 aria-busy:cursor-progress" :aria-busy="loading">
       <article v-for="comment in items" :key="comment.id" class="flex gap-3 py-4">

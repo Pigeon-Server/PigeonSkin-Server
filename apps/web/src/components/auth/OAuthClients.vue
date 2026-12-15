@@ -70,8 +70,12 @@ onMounted(load);
       <h2 class="font-semibold">{{ i18n.t('oauth.my_apps') }}</h2>
       <AppButton class="btn-primary btn-sm" :disabled="busy" @click="edit()"><AppIcon name="add" />{{ i18n.t('connect.new_client') }}</AppButton>
     </div>
-    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
-    <p v-if="error" class="alert alert-danger" role="alert">{{ error }} <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    <Transition name="app-message">
+      <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+    </Transition>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger" role="alert">{{ error }} <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    </Transition>
     <AppSkeleton v-if="loading && !items.length" variant="list" :count="3" />
     <p v-else-if="!error && !items.length" class="panel text-muted">{{ i18n.t('oauth.no_clients') }}</p>
     <div v-else-if="items.length" class="panel divide-y divide-line !py-0 aria-busy:opacity-60 aria-busy:cursor-progress" :aria-busy="loading">
@@ -99,7 +103,9 @@ onMounted(load);
         <p class="text-xs text-muted">{{ i18n.t('oauth.redirect_help') }}</p>
         <div v-if="!editing" class="flex items-center gap-2 text-sm"><AppCheckbox v-model="confidential" :disabled="shared" :label="i18n.t('connect.confidential')" /><span>{{ i18n.t('connect.confidential') }}</span></div>
         <div v-if="admin" class="flex items-center gap-2 text-sm"><AppCheckbox v-model="shared" :disabled="confidential" :label="i18n.t('connect.shared')" /><span>{{ i18n.t('connect.shared') }}</span></div>
-        <p v-if="formError" class="alert alert-danger" role="alert">{{ formError }}</p>
+        <Transition name="app-message">
+          <p v-if="formError" class="alert alert-danger" role="alert">{{ formError }}</p>
+        </Transition>
         <div class="flex justify-end gap-2"><AppButton :disabled="busy" @click="open = false">{{ i18n.t('common.cancel') }}</AppButton><AppButton type="submit" class="btn-primary" :loading="busy">{{ i18n.t('common.save') }}</AppButton></div>
       </AppForm>
     </AppDialog>

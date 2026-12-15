@@ -46,7 +46,9 @@ async function submit() {
         <label class="mb-1 block text-sm font-medium" for="rp2">{{ i18n.t('auth.repeat-pwd') }}</label>
         <AppInput id="rp2" name="password-confirm" v-model="passwordConfirm" type="password" required autocomplete="new-password" />
       </div>
-      <p v-if="error" class="alert alert-danger">{{ error }}</p>
+      <Transition name="app-message">
+        <p v-if="error" class="alert alert-danger">{{ error }}</p>
+      </Transition>
       <AppButton type="submit" class="btn btn-primary w-full" :disabled="busy">
         {{ i18n.t('general.submit') }}
       </AppButton>

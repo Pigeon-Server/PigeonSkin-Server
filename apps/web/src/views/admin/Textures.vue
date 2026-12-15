@@ -243,8 +243,12 @@ onMounted(load);
       </div>
     </div>
 
-    <p v-if="notice" class="alert alert-success">{{ notice }}</p>
-    <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    <Transition name="app-message">
+      <p v-if="notice" class="alert alert-success">{{ notice }}</p>
+    </Transition>
+    <Transition name="app-message">
+      <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    </Transition>
 
     <div
       v-if="selectedIds.length"

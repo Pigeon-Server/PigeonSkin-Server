@@ -198,7 +198,11 @@ function downloadCodes() {
         <AppButton class="btn" @click="recoveryCodes = []">{{ i18n.t('security.saved') }}</AppButton>
       </div>
     </div>
-    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
-    <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+    <Transition name="app-message">
+      <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+    </Transition>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+    </Transition>
   </section>
 </template>

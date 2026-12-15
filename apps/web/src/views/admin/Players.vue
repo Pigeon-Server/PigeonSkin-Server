@@ -96,7 +96,9 @@ onMounted(load);
       :placeholder="i18n.t('admin.search_name')"
       @submit="page = 1; load()"
     />
-    <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    <Transition name="app-message">
+      <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    </Transition>
 
     <AppSkeleton v-if="loading && !items.length" variant="table" :count="6" /><div v-else class="overflow-x-auto rounded-xl border border-line bg-surface aria-busy:opacity-60 aria-busy:cursor-progress" :aria-busy="loading">
       <table class="table">
@@ -196,7 +198,9 @@ onMounted(load);
           <AppNumberField id="edit-player-cape" v-model="editCape" :min="0" />
         </div>
       </div>
-      <p v-if="errMsg" class="alert alert-danger">{{ errMsg }}</p>
+      <Transition name="app-message">
+        <p v-if="errMsg" class="alert alert-danger">{{ errMsg }}</p>
+      </Transition>
       <AppButton type="submit" class="btn-primary" :loading="busy">
         {{ i18n.t('common.save') }}
       </AppButton>

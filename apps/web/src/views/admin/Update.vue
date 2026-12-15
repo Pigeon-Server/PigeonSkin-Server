@@ -53,8 +53,12 @@ onMounted(load);
       {{ i18n.t('admin.update_check') }}
     </AppButton>
   </PageHeader>
-  <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
-  <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+  <Transition name="app-message">
+    <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+  </Transition>
+  <Transition name="app-message">
+    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+  </Transition>
   <section v-if="data" class="panel">
     <div class="flex gap-12 mb-6">
       <div>

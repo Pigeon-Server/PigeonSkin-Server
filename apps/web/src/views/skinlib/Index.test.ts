@@ -334,12 +334,13 @@ describe('Skinlib Index View', () => {
     await settle();
     const first = wrapper.get('[data-id="1"]').element;
     const delay = (id: number) => wrapper.get<HTMLElement>(`[data-id="${id}"]`).element.style.getPropertyValue('--skinlib-card-delay');
-    expect([delay(1), delay(2), delay(24)]).toEqual(['0ms', '22ms', '154ms']);
+    const expectedDelays = Array.from({ length: 24 }, (_, index) => `${index * 48}ms`);
+    expect(Array.from({ length: 24 }, (_, index) => delay(index + 1))).toEqual(expectedDelays);
 
     FakeIntersectionObserver.instances[0]!.emit();
     await settle();
     expect(wrapper.get('[data-id="1"]').element).toBe(first);
-    expect([delay(25), delay(26), delay(48)]).toEqual(['0ms', '22ms', '154ms']);
+    expect(Array.from({ length: 24 }, (_, index) => delay(index + 25))).toEqual(expectedDelays);
     wrapper.unmount();
   });
 
@@ -404,6 +405,32 @@ describe('Skinlib Index View', () => {
     expect(listMock).toHaveBeenCalledTimes(3);
     expect(listMock.mock.calls.map(([params]) => params?.page)).toEqual([1, 2, 3]);
     expect(wrapper.findAll('.mock-texture-card')).toHaveLength(PER_PAGE * 3);
+  });
+
+  it('keeps loaded cards at normal opacity while restoring more pages', async () => {
+    state.route.query = { filter: 'skin', page: '2' };
+    let resolveSecond!: (value: Paged<TextureSummary>) => void;
+    const second = new Promise<Paged<TextureSummary>>(resolve => { resolveSecond = resolve; });
+    listMock.mockImplementation(async (params) => params?.page === 2 ? second : pagePayload(1, 2));
+
+    const wrapper = mountIndex();
+    await settle();
+
+    const gallery = wrapper.get('.resource-gallery');
+    const first = wrapper.get('[data-id="1"]').element;
+    expect(gallery.attributes('aria-busy')).toBe('true');
+    expect(gallery.classes()).not.toContain('resource-gallery-refreshing');
+    expect(wrapper.get('.resource-refresh-status').text()).toContain('加载中');
+    expect(wrapper.findAll('.mock-texture-card')).toHaveLength(PER_PAGE);
+
+    resolveSecond(pagePayload(2, 2));
+    await settle();
+
+    expect(gallery.attributes('aria-busy')).toBe('false');
+    expect(wrapper.find('.resource-refresh-status').exists()).toBe(false);
+    expect(wrapper.findAll('.mock-texture-card')).toHaveLength(2 * PER_PAGE);
+    expect(wrapper.get('[data-id="1"]').element).toBe(first);
+    wrapper.unmount();
   });
 
   it('reloads all visible pages in the selected language and keeps separate caches', async () => {
