@@ -6,6 +6,9 @@ import Live2DWidget from '@/components/live2d/Live2DWidget.vue';
 import Live2DCanvas from '@/components/live2d/Live2DCanvas.vue';
 
 const { fetchDisplay } = vi.hoisted(() => ({ fetchDisplay: vi.fn<() => Promise<Live2DDisplay>>() }));
+const { act, stopVoice, copyFrame } = vi.hoisted(() => ({
+  act: vi.fn<(kind: string) => Promise<void> | undefined>(), stopVoice: vi.fn(), copyFrame: vi.fn(() => true),
+}));
 vi.mock('@/api', () => ({ live2dApi: { display: fetchDisplay } }));
 vi.mock('@/stores/i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@/stores/session', () => ({ useSessionStore: () => ({ isAdmin: { value: false } }) }));
@@ -16,8 +19,9 @@ vi.mock('@/components/live2d/Live2DCanvas.vue', async () => {
   return {
     default: defineComponent({
       emits: ['ready', 'pending', 'error'],
-      methods: { stopVoice() {} },
-      mounted() { this.$emit('ready', { hasVoice: false }); },
+      props: ['model'],
+      methods: { act, stopVoice, copyFrame, cancelGesture() {} },
+      mounted() { if (this.model.id === 'test') this.$emit('ready', { hasVoice: false }); },
       render() { return null; },
     }),
   };
@@ -34,6 +38,12 @@ const enabled: Live2DDisplay = {
 
 enableAutoUnmount(afterEach);
 
+async function changeModel(id: string) {
+  fetchDisplay.mockResolvedValueOnce({ enabled: true, modelId: id, model: { ...enabled.model!, id, url: '/live2d/' + id + '.json' } });
+  window.dispatchEvent(new Event('live2d-updated'));
+  await flushPromises();
+}
+
 function renderWidget() {
   return mount(Live2DWidget, { global: { stubs: ['AppIcon'] } });
 }
@@ -45,6 +55,9 @@ describe('Live2DWidget display polling', () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     localStorage.clear();
     fetchDisplay.mockReset().mockResolvedValue(enabled);
+    act.mockReset();
+    copyFrame.mockClear();
+    stopVoice.mockClear();
   });
 
   afterEach(() => {
@@ -88,6 +101,58 @@ describe('Live2DWidget display polling', () => {
     expect(widget.find('.hide-widget').exists()).toBe(false);
 
     canvas.vm.$emit('error', new Error('model load failed'));
+    await flushPromises();
+    expect(widget.find('.live2d-widget').exists()).toBe(false);
+  });
+
+  it('waits for a silent farewell before removing the model and restoring the button', async () => {
+    const widget = renderWidget();
+    await flushPromises();
+    expect(act).toHaveBeenCalledWith('greet');
+    let finish!: () => void;
+    act.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    await widget.get('.hide-widget').trigger('click');
+    expect(act).toHaveBeenLastCalledWith('farewell');
+    expect(stopVoice).toHaveBeenCalledOnce();
+    expect(widget.get('.live2d-widget').attributes('inert')).toBeDefined();
+    expect(widget.find('.live2d-restore').exists()).toBe(false);
+    finish();
+    await flushPromises();
+    expect(widget.find('.live2d-widget').exists()).toBe(false);
+    expect(widget.find('.live2d-restore').exists()).toBe(true);
+  });
+
+  it('keeps the last pose until the newest model takes over', async () => {
+    const widget = mount(Live2DWidget, { attachTo: document.body, global: { stubs: ['AppIcon'] } });
+    await flushPromises();
+    await changeModel('second');
+    expect(act).toHaveBeenLastCalledWith('pass');
+    expect(copyFrame).toHaveBeenCalledOnce();
+    const second = widget.getComponent(Live2DCanvas);
+    expect(widget.get('.live2d-still').isVisible()).toBe(true);
+    expect(widget.find('.hide-widget').exists()).toBe(false);
+    await changeModel('third');
+    second.vm.$emit('ready', { hasVoice: false });
+    await flushPromises();
+    expect(widget.get('.live2d-still').isVisible()).toBe(true);
+    expect(widget.findAllComponents(Live2DCanvas)).toHaveLength(1);
+    let received!: () => void;
+    act.mockImplementationOnce(() => new Promise<void>(resolve => { received = resolve; }));
+    widget.getComponent(Live2DCanvas).vm.$emit('ready', { hasVoice: true });
+    await flushPromises();
+    expect(widget.get('.live2d-still').isVisible()).toBe(true);
+    expect(widget.get('.live2d-widget').attributes('inert')).toBeUndefined();
+    expect(act).toHaveBeenLastCalledWith('receive');
+    received();
+    await flushPromises();
+    expect(widget.get('.live2d-still').isVisible()).toBe(false);
+  });
+
+  it('removes the held pose on load failure', async () => {
+    const widget = renderWidget();
+    await flushPromises();
+    await changeModel('broken');
+    widget.getComponent(Live2DCanvas).vm.$emit('error', new Error('broken'));
     await flushPromises();
     expect(widget.find('.live2d-widget').exists()).toBe(false);
   });
