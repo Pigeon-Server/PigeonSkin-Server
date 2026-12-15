@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
     replace: (location: { query?: Record<string, string> }) => void;
   },
 }));
+let locale = ref('zh_CN');
 
 vi.mock('vue-router', () => ({
   useRoute: () => state.route,
@@ -69,7 +70,7 @@ vi.mock('@/stores/i18n', () => ({
       return messages[key] || key;
     },
     n: (num: number) => String(num),
-    locale: ref('zh_CN'),
+    locale,
   }),
 }));
 
@@ -162,6 +163,15 @@ function pagePayload(page: number, totalPages: number): Paged<TextureSummary> {
   };
 }
 
+function localizedPage(page: number, language: string): Paged<TextureSummary> {
+  const payload = pagePayload(page, 2);
+  return { ...payload, items: payload.items.map(item => ({ ...item, name: `${language} ${item.id}` })) };
+}
+
+function cardNames(wrapper: ReturnType<typeof mountIndex>) {
+  return wrapper.findAll('.mock-texture-card').map(card => card.text());
+}
+
 function createIndexApp() {
   const app = createSSRApp({
     render: () => h(SkinlibIndex),
@@ -204,6 +214,7 @@ const listMock = vi.mocked(textureApi.list);
 describe('Skinlib Index View', () => {
   beforeEach(() => {
     skinlibCache.clear();
+    locale = ref('zh_CN');
     FakeIntersectionObserver.instances = [];
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
     window.scrollTo = vi.fn();
@@ -374,6 +385,41 @@ describe('Skinlib Index View', () => {
     expect(listMock).toHaveBeenCalledTimes(3);
     expect(listMock.mock.calls.map(([params]) => params?.page)).toEqual([1, 2, 3]);
     expect(wrapper.findAll('.mock-texture-card')).toHaveLength(PER_PAGE * 3);
+  });
+
+  it('reloads all visible pages in the selected language and keeps separate caches', async () => {
+    state.route.query = { filter: 'skin', keyword: 'Knight', page: '2' };
+    listMock.mockImplementation(async (params) => localizedPage(params?.page ?? 1, params?.locale ?? ''));
+    const wrapper = mountIndex();
+    await settle();
+    expect(cardNames(wrapper)).toEqual(['zh_CN 1', 'zh_CN 2', 'zh_CN 3', 'zh_CN 4']);
+    locale.value = 'ja_JP';
+    await settle();
+    expect(cardNames(wrapper)).toEqual(['ja_JP 1', 'ja_JP 2', 'ja_JP 3', 'ja_JP 4']);
+    expect(listMock.mock.calls.map(([params]) => [params?.locale, params?.page, params?.keyword]))
+      .toEqual([['zh_CN', 1, 'Knight'], ['zh_CN', 2, 'Knight'], ['ja_JP', 1, 'Knight'], ['ja_JP', 2, 'Knight']]);
+    locale.value = 'zh_CN';
+    await settle();
+    expect(cardNames(wrapper)).toEqual(['zh_CN 1', 'zh_CN 2', 'zh_CN 3', 'zh_CN 4']);
+    expect(listMock).toHaveBeenCalledTimes(4);
+    wrapper.unmount();
+  });
+
+  it('ignores an older language response that finishes after a later switch', async () => {
+    let resolveOld!: (value: Paged<TextureSummary>) => void;
+    listMock.mockImplementation(async (params) => params?.locale === 'en'
+      ? new Promise<Paged<TextureSummary>>(resolve => { resolveOld = resolve; })
+      : localizedPage(params?.page ?? 1, params?.locale ?? ''));
+    const wrapper = mountIndex();
+    await settle();
+    locale.value = 'en';
+    await settle();
+    locale.value = 'ja_JP';
+    await settle();
+    resolveOld(localizedPage(1, 'en'));
+    await settle();
+    expect(cardNames(wrapper)).toEqual(['ja_JP 1', 'ja_JP 2']);
+    wrapper.unmount();
   });
 
   it('shows the end-of-list hint when everything is loaded', async () => {
