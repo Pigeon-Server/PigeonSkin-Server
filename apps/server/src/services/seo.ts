@@ -1,6 +1,6 @@
 import { type Bindings } from './../core/env.ts';
-import { and, desc, eq } from 'drizzle-orm';
-import { createDb, textures, texturesDescription } from '@pigeon-skin/db';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { createDb, textures, texturesDescription, textureTranslations } from '@pigeon-skin/db';
 import { canonicalPagePath, defaultSiteDescription, indexablePage, pageCanonical, languageAlternates, plainDescription, type PageMetadata } from '@pigeon-skin/shared/seo';
 import { localizedManualPages, renderManualContent, resolveManualDocuments, type ManualDocument } from '@pigeon-skin/shared/manual';
 import { marked, Renderer } from 'marked';
@@ -67,13 +67,22 @@ export async function searchPage(env: Bindings, requestUrl: string, locale: Loca
   const metadata: PageMetadata = { locale, title: `${siteName} · ${t('seo.home')}`, description, canonical, indexable: indexablePage(path, request.search) };
   let content = '';
   let status = 200;
-  const link = (href: string, title: string) => `<a href="${escapeHtml(href)}">${escapeHtml(title)}</a>`;
+  const link = (href: string, title: string) => {
+    const url = new URL(href, request);
+    if (locale !== DEFAULT_LOCALE) url.searchParams.set('lang', locale);
+    return `<a href="${escapeHtml(url.pathname + url.search)}">${escapeHtml(title)}</a>`;
+  };
+  const translation = and(eq(textureTranslations.tid, textures.id), eq(textureTranslations.locale, locale));
   const navigation = `<nav aria-label="站点导航">${link('/', siteName)} · ${link('/skinlib', t('seo.home'))} · ${link('/manual', t('manual.title'))}</nav>`;
   if (path === '/' || path === '/skinlib') {
     const requestedPage = request.searchParams.get('page');
     const validPage = requestedPage === null || (/^[1-9]\d*$/.test(requestedPage) && Number.isSafeInteger(Number(requestedPage)) && Number(requestedPage) <= 10000);
     const page = path === '/skinlib' && validPage ? Number(requestedPage || 1) : 1;
-    const rows = await createDb(env.DB).select({ id: textures.id, name: textures.name }).from(textures).where(eq(textures.visibility, 'public')).orderBy(path === '/' ? desc(textures.likes) : desc(textures.createdAt), desc(textures.id)).limit(path === '/' ? 3 : 24).offset((page - 1) * 24);
+    const rows = await createDb(env.DB).select({
+      id: textures.id,
+      name: sql<string>`coalesce(nullif(${textureTranslations.name}, ''), ${textures.name})`,
+    }).from(textures).leftJoin(textureTranslations, translation)
+      .where(eq(textures.visibility, 'public')).orderBy(path === '/' ? desc(textures.likes) : desc(textures.createdAt), desc(textures.id)).limit(path === '/' ? 3 : 24).offset((page - 1) * 24);
     if (path === '/skinlib') {
       metadata.title = `${t('seo.library')}${page > 1 ? ` · ${t('seo.page', { page })}` : ''} · ${siteName}`;
       metadata.description = t('seo.library_description');
@@ -81,7 +90,12 @@ export async function searchPage(env: Bindings, requestUrl: string, locale: Loca
     }
     content = `<h1>${escapeHtml(path === '/' ? siteName : t('seo.library'))}</h1><p>${escapeHtml(metadata.description)}</p><ul>${rows.map(row => `<li>${link(`/skinlib/${row.id}`, row.name)}</li>`).join('')}</ul>`;
     if (path === '/skinlib') content += `<nav aria-label="分页">${page > 1 ? link(page === 2 ? '/skinlib' : `/skinlib?page=${page - 1}`, t('common.prev')) : ''} ${rows.length === 24 ? link(`/skinlib?page=${page + 1}`, t('common.next')) : ''}</nav>`;
-    else content += `<h2>${escapeHtml(t('seo.game_setup'))}</h2><p>${link('/manual/quick-start', t('seo.quick_start'))} · ${link('/manual/customskinloader', t('seo.csl'))} · ${link('/manual/yggdrasil', t('seo.yggdrasil'))}</p>`;
+    else {
+      if (settings.home_show_intro !== 'false') {
+        content += ['upload', 'player', 'api'].map(feature => `<section><h2>${escapeHtml(t(`home.f_${feature}_title`))}</h2><p>${escapeHtml(t(`home.f_${feature}_body`))}</p></section>`).join('');
+      }
+      content += `<h2>${escapeHtml(t('seo.game_setup'))}</h2><p>${link('/manual/quick-start', t('seo.quick_start'))} · ${link('/manual/customskinloader', t('seo.csl'))} · ${link('/manual/yggdrasil', t('seo.yggdrasil'))}</p>`;
+    }
   } else if (path === '/manual' || path.startsWith('/manual/')) {
     const pages = await manualCatalog(env, locale);
     const slug = path === '/manual' ? '' : path.slice('/manual/'.length);
@@ -108,7 +122,13 @@ export async function searchPage(env: Bindings, requestUrl: string, locale: Loca
     }
   } else if (/^\/skinlib\/[1-9]\d*$/.test(path)) {
     const db = createDb(env.DB);
-    const [texture] = await db.select().from(textures).where(and(eq(textures.id, Number(path.split('/').at(-1))), eq(textures.visibility, 'public'))).limit(1);
+    const [texture] = await db.select({
+      name: sql<string>`coalesce(nullif(${textureTranslations.name}, ''), ${textures.name})`,
+      description: sql<string | null>`coalesce(nullif(${textureTranslations.description}, ''), ${texturesDescription.description})`,
+      kind: textures.kind, model: textures.model, width: textures.width, height: textures.height,
+      hash: textures.hash, createdAt: textures.createdAt, updatedAt: textures.updatedAt,
+    }).from(textures).leftJoin(textureTranslations, translation).leftJoin(texturesDescription, eq(texturesDescription.tid, textures.id))
+      .where(and(eq(textures.id, Number(path.split('/').at(-1))), eq(textures.visibility, 'public'))).limit(1);
     if (!texture) {
       metadata.indexable = false;
       const [existing] = await db.select({ id: textures.id }).from(textures).where(eq(textures.id, Number(path.split('/').at(-1)))).limit(1);
@@ -117,14 +137,13 @@ export async function searchPage(env: Bindings, requestUrl: string, locale: Loca
       else metadata.title = `${t('common.not_found')} · ${siteName}`;
     }
     else {
-      const [detail] = await db.select().from(texturesDescription).where(eq(texturesDescription.tid, texture.id)).limit(1);
       const kind = t(texture.kind === 'cape' ? 'general.cape' : 'general.skin');
       metadata.title = `${texture.name} · Minecraft ${kind} · ${siteName}`;
-      metadata.description = plainDescription(detail?.description || t('seo.texture_description', { name: texture.name, kind, width: texture.width, height: texture.height }));
+      metadata.description = plainDescription(texture.description || t('seo.texture_description', { name: texture.name, kind, width: texture.width, height: texture.height }));
       // 带渲染签名：模型/类型改过之后 og:image 是一条新 URL，爬虫才会重新抓图
       metadata.image = new URL(`/preview/${texture.hash}?${previewRenderQuery(texture.kind, texture.model)}`, env.APP_URL).href;
-      content = `<article><h1>${escapeHtml(texture.name)}</h1><p>Minecraft ${kind} · ${texture.width} × ${texture.height}${texture.kind === 'skin' ? ` · ${t(texture.model === 'slim' ? 'skinlib.model_slim' : 'skinlib.model_classic')}` : ''}</p><img src="${escapeHtml(metadata.image)}" alt="${escapeHtml(texture.name)}"><div>${renderSearchContent(detail?.description || '')}</div></article>`;
-      metadata.structuredData = [{ '@type': 'CreativeWork', name: texture.name, description: metadata.description, url: canonical, image: metadata.image, datePublished: new Date(texture.createdAt).toISOString(), dateModified: new Date(texture.updatedAt).toISOString() }];
+      content = `<article><h1>${escapeHtml(texture.name)}</h1><p>Minecraft ${kind} · ${texture.width} × ${texture.height}${texture.kind === 'skin' ? ` · ${t(texture.model === 'slim' ? 'skinlib.model_slim' : 'skinlib.model_classic')}` : ''}</p><img src="${escapeHtml(metadata.image)}" alt="${escapeHtml(texture.name)}"><div>${renderSearchContent(texture.description || '')}</div></article>`;
+      metadata.structuredData = [{ '@type': 'CreativeWork', name: texture.name, description: metadata.description, url: canonical, image: metadata.image, inLanguage: localeTag(locale), datePublished: new Date(texture.createdAt).toISOString(), dateModified: new Date(texture.updatedAt).toISOString() }];
     }
   } else if (!isSpaPagePath(path)) {
     status = 404;

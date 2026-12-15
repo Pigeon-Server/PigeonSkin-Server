@@ -124,7 +124,8 @@
   "vars": {
     "ENVIRONMENT": "production",
     "DERIVATIVES_ENABLED": "true",
-    "APP_URL": "https://skin.pigeon-server.cn"
+    "APP_URL": "https://skin.pigeon-server.cn",
+    "INDEXNOW_KEY": "e7b76f80a918d03f521ed2483100d0b9"
   },
 
   // ── 预览环境 ────────────────────────────────────────────────────────────────

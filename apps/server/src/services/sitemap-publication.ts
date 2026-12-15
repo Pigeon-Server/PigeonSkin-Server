@@ -4,6 +4,8 @@ import type { Bindings } from '../core/env.ts';
 import { desc, eq } from 'drizzle-orm';
 import { createDb, textures } from '@pigeon-skin/db';
 import { LOCALES, DEFAULT_LOCALE } from '@pigeon-skin/shared/locales';
+import { pageCanonical } from '@pigeon-skin/shared/seo';
+import { previewRenderQuery } from '@pigeon-skin/minecraft';
 import { manualCatalog } from './seo.ts';
 import { readManualDocuments } from './manual.ts';
 import { resolveConfiguration } from './configuration.ts';
@@ -13,8 +15,9 @@ import { invalidateSettingsCache } from '../core/settings-reader.ts';
 
 const URLS_PER_CHUNK = 25_000;
 const MANIFEST = 'seo/sitemap/manifest.json';
+const SITEMAP_FORMAT = 2;
 const scopes = ['sitemap', 'settings', 'manual', 'translations'];
-interface Manifest { version: string; builtAt: number; checkedAt: number; siteUrl: string; rules: number; files: Record<string, string>; cleanupCursor: string | null }
+interface Manifest { version: string; builtAt: number; checkedAt: number; siteUrl: string; rules: number; format?: number; files: Record<string, string>; cleanupCursor: string | null }
 
 async function cleanupGenerations(env: Bindings, previous: Manifest | null): Promise<string | null> {
   try {
@@ -30,29 +33,30 @@ async function cleanupGenerations(env: Bindings, previous: Manifest | null): Pro
 interface SitemapUrls {
   staticUrls: string[];
   manualUrls: Array<{ loc: string; updatedAt: number }>;
-  textureIds: Array<{ id: number; updatedAt: number }>;
+  textureIds: Array<{ id: number; updatedAt: number; hash: string; kind: string; model: string | null }>;
 }
 
 async function collectUrls(env: Bindings, version: string): Promise<SitemapUrls> {
   const db = createDb(env.DB);
   const maxUrls = Math.min(await getSettingInt(env, 'sitemap_max_urls'), 50_000);
   const revision = version.split('|').find(part => part.startsWith('sitemap:'))!;
-  const object = await env.BUCKET.get('seo/sitemap/catalog.json');
+  const catalogKey = `seo/sitemap/catalog-v${SITEMAP_FORMAT}.json`;
+  const object = await env.BUCKET.get(catalogKey);
   const catalog = object ? await object.json<{ revision: string; maxUrls: number; rows: SitemapUrls['textureIds'] }>() : null;
   let textureRows: SitemapUrls['textureIds'];
   if (catalog?.revision === revision && catalog.maxUrls === maxUrls) textureRows = catalog.rows;
   else {
-    textureRows = await db.select({ id: textures.id, updatedAt: textures.updatedAt }).from(textures)
+    textureRows = await db.select({ id: textures.id, updatedAt: textures.updatedAt, hash: textures.hash, kind: textures.kind, model: textures.model }).from(textures)
       .where(eq(textures.visibility, 'public')).orderBy(desc(textures.updatedAt), desc(textures.id)).limit(maxUrls);
-    await env.BUCKET.put('seo/sitemap/catalog.json', JSON.stringify({ revision, maxUrls, rows: textureRows }), { httpMetadata: { contentType: 'application/json' } });
+    await env.BUCKET.put(catalogKey, JSON.stringify({ revision, maxUrls, rows: textureRows }), { httpMetadata: { contentType: 'application/json' } });
   }
 
   const appUrl = env.APP_URL.replace(/\/$/, '');
   const documents = await readManualDocuments(env, true);
   const catalogs = await Promise.all(LOCALES.map(async locale => ({ locale, pages: await manualCatalog(env, locale, documents) })));
   return {
-    staticUrls: [`${appUrl}/`, `${appUrl}/skinlib`],
-    manualUrls: catalogs.flatMap(({ locale, pages }) => pages.map(page => ({ loc: `${appUrl}/manual${page.slug ? `/${page.slug}` : ''}${locale === DEFAULT_LOCALE ? '' : `?lang=${locale}`}`, updatedAt: page.updatedAt }))),
+    staticUrls: LOCALES.flatMap(locale => ['/', '/skinlib'].map(path => pageCanonical(appUrl, path, `lang=${locale}`))),
+    manualUrls: catalogs.flatMap(({ locale, pages }) => pages.filter(page => page.locale === locale).map(page => ({ loc: `${appUrl}/manual${page.slug ? `/${page.slug}` : ''}${locale === DEFAULT_LOCALE ? '' : `?lang=${locale}`}`, updatedAt: page.updatedAt }))),
     textureIds: textureRows,
   };
 }
@@ -66,20 +70,22 @@ function w3cDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-function urlEntry(loc: string, lastmod?: string): string {
-  return `  <url><loc>${xmlEscape(loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`;
+function urlEntry(loc: string, lastmod?: string, image?: string): string {
+  return `  <url><loc>${xmlEscape(loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}${image ? `<image:image><image:loc>${xmlEscape(image)}</image:loc></image:image>` : ''}</url>`;
 }
 
-/** 全量 URL 列表（静态页 + 纹理详情 + 玩家档案页），切片 */
 function buildChunks(urls: SitemapUrls, appUrl: string): string[][] {
-  const all: Array<{ loc: string; lastmod?: string }> = [
+  const all: Array<{ loc: string; lastmod?: string; image?: string }> = [
     ...urls.staticUrls.map((loc) => ({ loc })),
     ...urls.manualUrls.map(page => ({ loc: page.loc, ...(page.updatedAt ? { lastmod: w3cDate(page.updatedAt) } : {}) })),
-    ...urls.textureIds.map((t) => ({ loc: `${appUrl}/skinlib/${t.id}`, lastmod: w3cDate(t.updatedAt) })),
+    ...urls.textureIds.map((t) => ({
+      loc: `${appUrl}/skinlib/${t.id}`, lastmod: w3cDate(t.updatedAt),
+      ...(/^[a-f0-9]{64}$/i.test(t.hash) ? { image: `${appUrl}/preview/${t.hash}?${previewRenderQuery(t.kind, t.model)}` } : {}),
+    })),
   ];
   const chunks: string[][] = [];
   for (let i = 0; i < all.length; i += URLS_PER_CHUNK) {
-    chunks.push(all.slice(i, i + URLS_PER_CHUNK).map((u) => urlEntry(u.loc, u.lastmod)));
+    chunks.push(all.slice(i, i + URLS_PER_CHUNK).map((u) => urlEntry(u.loc, u.lastmod, u.image)));
   }
   if (chunks.length === 0) chunks.push(urls.staticUrls.map((loc) => urlEntry(loc)));
   return chunks;
@@ -96,7 +102,7 @@ export async function publishSitemap(source: Bindings): Promise<boolean> {
   if (!version) throw new Error('Sitemap schema unavailable');
   const previous = await readManifest(env);
   const appUrl = env.APP_URL.replace(/\/$/, '');
-  if (previous?.version === version && previous.rules === ROBOTS_RULES_REVISION && previous.siteUrl === appUrl && Date.now() - previous.builtAt < 86_400_000) {
+  if (previous?.version === version && previous.rules === ROBOTS_RULES_REVISION && previous.format === SITEMAP_FORMAT && previous.siteUrl === appUrl && Date.now() - previous.builtAt < 86_400_000) {
     await env.BUCKET.put(MANIFEST, JSON.stringify({ ...previous, checkedAt: Date.now(), cleanupCursor: await cleanupGenerations(env, previous) }), { httpMetadata: { contentType: 'application/json' } });
     return true;
   }
@@ -119,12 +125,12 @@ export async function publishSitemap(source: Bindings): Promise<boolean> {
   }
   if (await publicCacheRevision(env, scopes) !== version) return false;
   const cleanupCursor = await cleanupGenerations(env, previous);
-  await env.BUCKET.put(MANIFEST, JSON.stringify({ version, builtAt: Date.now(), checkedAt: Date.now(), siteUrl: appUrl, rules: ROBOTS_RULES_REVISION, files, cleanupCursor } satisfies Manifest), { httpMetadata: { contentType: 'application/json' } });
+  await env.BUCKET.put(MANIFEST, JSON.stringify({ version, builtAt: Date.now(), checkedAt: Date.now(), siteUrl: appUrl, rules: ROBOTS_RULES_REVISION, format: SITEMAP_FORMAT, files, cleanupCursor } satisfies Manifest), { httpMetadata: { contentType: 'application/json' } });
   return true;
 }
 
 function xmlDocument(entries: string[]): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join('\n')}\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${entries.join('\n')}\n</urlset>\n`;
 }
 
 async function readManifest(env: Pick<Bindings, 'BUCKET'>): Promise<Manifest | null> {
@@ -146,7 +152,7 @@ export async function serveSitemap(request: Request, env: Bindings, ctx: Pick<Ex
     manifest = await readManifest(env);
   }
   if (!manifest) return new Response(null, { status: 503, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } });
-  if (Date.now() - (manifest.checkedAt ?? manifest.builtAt) > 3_600_000 || manifest.rules !== ROBOTS_RULES_REVISION) ctx.waitUntil(bumpSitemap(env));
+  if (Date.now() - (manifest.checkedAt ?? manifest.builtAt) > 3_600_000 || manifest.rules !== ROBOTS_RULES_REVISION || manifest.format !== SITEMAP_FORMAT) ctx.waitUntil(bumpSitemap(env));
   const key = manifest.files[name];
   if (!key) return new Response(xmlDocument([]), { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=60' } });
   const object = await env.BUCKET.get(key);
