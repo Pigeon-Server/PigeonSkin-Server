@@ -455,16 +455,18 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- 错误与重复材质提醒 -->
-          <div v-if="error" class="alert alert-danger text-xs" role="alert">
-            <span>{{ error }}</span>
-            <router-link
-              v-if="duplicateTextureId"
-              :to="`/skinlib/${duplicateTextureId}`"
-              class="ml-1 font-semibold underline underline-offset-2"
-            >
-              {{ i18n.t('user.viewInSkinlib') }}
-            </router-link>
-          </div>
+          <Transition name="app-message">
+            <div v-if="error" class="alert alert-danger text-xs" role="alert">
+              <span>{{ error }}</span>
+              <router-link
+                v-if="duplicateTextureId"
+                :to="`/skinlib/${duplicateTextureId}`"
+                class="ml-1 font-semibold underline underline-offset-2"
+              >
+                {{ i18n.t('user.viewInSkinlib') }}
+              </router-link>
+            </div>
+          </Transition>
 
           <!-- 提交按钮 -->
           <AppButton

@@ -352,8 +352,12 @@ async function deleteAccount() {
       <AppButton class="btn btn-primary mt-3" :loading="profileBusy" type="submit">
         {{ i18n.t('common.save') }}
       </AppButton>
-      <p v-if="profileNotice" class="alert alert-success mt-3">{{ profileNotice }}</p>
-      <p v-if="profileErr" class="alert alert-danger mt-3" role="alert">{{ profileErr }}</p>
+      <Transition name="app-message">
+        <p v-if="profileNotice" class="alert alert-success mt-3">{{ profileNotice }}</p>
+      </Transition>
+      <Transition name="app-message">
+        <p v-if="profileErr" class="alert alert-danger mt-3" role="alert">{{ profileErr }}</p>
+      </Transition>
     </AppForm>
 
     <AccountSecurity />
@@ -404,18 +408,26 @@ async function deleteAccount() {
         <AppButton class="btn btn-primary mt-3" :loading="passwordBusy" type="submit">
           {{ i18n.t('settings.change_password') }}
         </AppButton>
-        <p v-if="pwdNotice" class="alert alert-success mt-3">{{ pwdNotice }}</p>
-        <p v-if="pwdErr" class="alert alert-danger mt-3">{{ pwdErr }}</p>
+        <Transition name="app-message">
+          <p v-if="pwdNotice" class="alert alert-success mt-3">{{ pwdNotice }}</p>
+        </Transition>
+        <Transition name="app-message">
+          <p v-if="pwdErr" class="alert alert-danger mt-3">{{ pwdErr }}</p>
+        </Transition>
       </AppForm>
     </div>
 
     <div class="rounded-xl border border-line bg-surface p-5">
       <h2 class="font-semibold">{{ i18n.t('settings.oauth') }}</h2>
-      <p v-if="oauthNotice" class="alert alert-success mt-3" role="status">{{ oauthNotice }}</p>
-      <p v-if="oauthErr" class="alert alert-danger mt-3">
-        {{ oauthErr }}
-        <AppButton class="btn-sm ml-2" @click="loadOauth()">{{ i18n.t('common.retry') }}</AppButton>
-      </p>
+      <Transition name="app-message">
+        <p v-if="oauthNotice" class="alert alert-success mt-3" role="status">{{ oauthNotice }}</p>
+      </Transition>
+      <Transition name="app-message">
+        <p v-if="oauthErr" class="alert alert-danger mt-3">
+          {{ oauthErr }}
+          <AppButton class="btn-sm ml-2" @click="loadOauth()">{{ i18n.t('common.retry') }}</AppButton>
+        </p>
+      </Transition>
       <p v-if="oauthLoading" class="mt-3 text-sm text-muted" role="status">
         {{ i18n.t('common.loading') }}
       </p>
@@ -452,16 +464,20 @@ async function deleteAccount() {
 
     <div ref="mojangCard" class="rounded-xl border border-line bg-surface p-5 xl:col-span-2">
       <h2 class="font-semibold">{{ i18n.t('settings.mojang') }}</h2>
-      <p v-if="mojangErr" class="alert alert-danger mt-3">
-        {{ mojangErr }}
-        <a v-if="needsMojangRefresh" class="btn btn-sm ml-2" :href="`/mojang/verify?refresh=true&web_token=${encodeURIComponent(accessToken)}`">
-          {{ i18n.t('integration.mojang.reverify') }}
-        </a>
-        <AppButton class="btn-sm ml-2" @click="loadMojang()">
-          {{ i18n.t('common.retry') }}
-        </AppButton>
-      </p>
-      <p v-if="mojangNotice" class="alert alert-success mt-3">{{ mojangNotice }}</p>
+      <Transition name="app-message">
+        <p v-if="mojangErr" class="alert alert-danger mt-3">
+          {{ mojangErr }}
+          <a v-if="needsMojangRefresh" class="btn btn-sm ml-2" :href="`/mojang/verify?refresh=true&web_token=${encodeURIComponent(accessToken)}`">
+            {{ i18n.t('integration.mojang.reverify') }}
+          </a>
+          <AppButton class="btn-sm ml-2" @click="loadMojang()">
+            {{ i18n.t('common.retry') }}
+          </AppButton>
+        </p>
+      </Transition>
+      <Transition name="app-message">
+        <p v-if="mojangNotice" class="alert alert-success mt-3">{{ mojangNotice }}</p>
+      </Transition>
 
       <p v-if="mojangLoading" class="mt-3 text-sm text-muted" role="status">
         {{ i18n.t('common.loading') }}
@@ -519,10 +535,12 @@ async function deleteAccount() {
         :aria-label="i18n.t('settings.avatar')"
         :placeholder="i18n.t('general.search')"
       />
-      <p v-if="avatarErr" class="mt-3 text-xs text-danger" role="alert">
-        {{ avatarErr }}
-        <AppButton class="btn-sm ml-2" @click="loadAvatars">{{ i18n.t('common.retry') }}</AppButton>
-      </p>
+      <Transition name="app-message">
+        <p v-if="avatarErr" class="mt-3 text-xs text-danger" role="alert">
+          {{ avatarErr }}
+          <AppButton class="btn-sm ml-2" @click="loadAvatars">{{ i18n.t('common.retry') }}</AppButton>
+        </p>
+      </Transition>
       <p v-if="avatarLoading" class="mt-3 text-sm text-muted" role="status">
         {{ i18n.t('common.loading') }}
       </p>

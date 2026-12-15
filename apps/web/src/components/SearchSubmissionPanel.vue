@@ -48,8 +48,12 @@ onMounted(load);
       </div>
     </div>
     <p class="text-sm text-muted">{{ i18n.t('integration.search.help') }}</p>
-    <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
-    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+    </Transition>
+    <Transition name="app-message">
+      <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+    </Transition>
     <template v-if="state">
       <CopyField v-if="state.sitemapUrl" :label="i18n.t('integration.search.sitemap')" :value="state.sitemapUrl" />
       <p v-else class="alert alert-warning">{{ i18n.t('integration.search.site_required') }}</p>

@@ -44,7 +44,9 @@ onMounted(() => perform(load));
 </script>
 <template>
   <PageHeader :title="i18n.t('votes.management')"><AppButton @click="showRecords()">{{ i18n.t('votes.records') }}</AppButton><AppButton class="btn-primary" @click="create">{{ i18n.t('votes.create') }}</AppButton></PageHeader>
-  <p v-if="error && !open" class="alert alert-danger" role="alert">{{ error }}</p>
+  <Transition name="app-message">
+    <p v-if="error && !open" class="alert alert-danger" role="alert">{{ error }}</p>
+  </Transition>
   <AppForm class="flex gap-3 flex-wrap" @submit.prevent="page = 1; perform(load)"><SearchExpressionField v-model="search" schema-key="votes" class="!w-auto" :placeholder="i18n.t('votes.search')" :aria-label="i18n.t('votes.search')" @submit="page = 1; perform(load)" /><AppSelect v-model="filter" class="!w-auto" :aria-label="i18n.t('votes.status_filter')" :options="[{ value: '', label: i18n.t('votes.all') }, ...['draft', 'scheduled', 'active', 'ended', 'closed', 'cancelled', 'archived'].map(state => ({ value: state, label: i18n.t(`votes.states.${state}`) }))]" @change="page = 1; perform(load)" /><AppButton type="submit">{{ i18n.t('votes.search') }}</AppButton></AppForm>
   <AppSkeleton v-if="loading && !items.length" variant="list" :count="4" />
   <p v-else-if="!items.length" class="panel text-muted">{{ i18n.t('votes.empty') }}</p>
@@ -52,7 +54,9 @@ onMounted(() => perform(load));
   <div v-if="totalPages > 1" class="flex gap-4 justify-center"><AppButton :disabled="page <= 1 || busy" @click="move(-1)">{{ i18n.t('votes.previous') }}</AppButton><span>{{ page }} / {{ totalPages }}</span><AppButton :disabled="page >= totalPages || busy" @click="move(1)">{{ i18n.t('votes.next') }}</AppButton></div>
   <AppDialog v-model="open" :title="i18n.t(editing ? 'votes.edit' : 'votes.create')" :busy="busy">
     <AppForm class="space-y-4" @submit.prevent="save">
-      <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+      <Transition name="app-message">
+        <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+      </Transition>
       <div v-if="editing?.reviewRequired" class="alert alert-warning space-y-3"><p>{{ i18n.t('votes.legacy_review_required') }}</p><ul><li v-for="(note, index) in editing.reviewNotes" :key="index" class="text-xs break-all">{{ note.type }}：{{ note.data }}</li></ul><div class="flex gap-2"><AppCheckbox :model-value="reviewAcknowledged" :label="i18n.t('votes.review_acknowledgement')" @update:model-value="acknowledgeReview" /><span>{{ i18n.t('votes.review_acknowledgement') }}</span></div></div>
       <label class="block">{{ i18n.t('votes.subject') }}<AppInput v-model="form.title" class="mt-1" required maxlength="100" /></label><label class="block">{{ i18n.t('votes.description') }}<AppInput v-model="form.description" multiline class="mt-1" rows="3" maxlength="5000" /></label>
       <div class="grid gap-3 sm:grid-cols-2"><label>{{ i18n.t('votes.starts_at') }}<AppInput v-model="form.starts" type="datetime-local" class="mt-1" required /></label><label>{{ i18n.t('votes.ends_at') }}<AppInput v-model="form.ends" type="datetime-local" class="mt-1" required /></label></div>
@@ -65,7 +69,9 @@ onMounted(() => perform(load));
   </AppDialog>
   <AppDialog v-model="detailOpen" :title="detail?.title || i18n.t('votes.statistics')"><div v-if="detail" class="space-y-4"><p class="whitespace-pre-wrap">{{ detail.description }}</p><VoteResults :vote="detail" /></div></AppDialog>
   <AppDialog v-model="recordOpen" :title="i18n.t('votes.records')" :busy="busy">
-    <p v-if="error" class="alert alert-danger mb-3" role="alert">{{ error }}</p>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger mb-3" role="alert">{{ error }}</p>
+    </Transition>
     <AppButton class="mb-3" :disabled="busy" @click="exportRecords">{{ i18n.t('votes.export') }}</AppButton>
     <AppForm class="flex gap-2 mb-4" @submit.prevent="recordPage = 1; perform(loadRecords)"><AppNumberField v-model="recordUser" class="min-w-0 flex-1" :min="1" :placeholder="i18n.t('votes.user_id')" :aria-label="i18n.t('votes.user_id')" /><AppButton type="submit">{{ i18n.t('votes.search') }}</AppButton></AppForm>
     <p v-if="!records.length" class="text-muted">{{ i18n.t('votes.no_records') }}</p><article v-for="record in records" :key="record.id" class="border-b border-line py-3 text-sm space-y-1"><strong>{{ record.voteTitle }}</strong><p>{{ record.voterName }} · {{ record.userId || i18n.t('votes.deleted_user') }}</p><p>{{ record.optionTitles.join('、') }}</p><p class="text-xs text-muted">{{ new Date(record.createdAt).toLocaleString() }} · {{ record.ip }}</p></article>

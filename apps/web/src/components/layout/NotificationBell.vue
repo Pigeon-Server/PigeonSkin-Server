@@ -143,7 +143,9 @@ onUnmounted(() => {
           {{ i18n.t('notif.read_all') }}
         </AppButton>
       </header>
-      <p v-if="error" class="text-xs text-danger p-3" role="alert">{{ error }}</p>
+      <Transition name="app-message">
+        <p v-if="error" class="text-xs text-danger p-3" role="alert">{{ error }}</p>
+      </Transition>
       <p v-if="loading" class="p-6 text-muted text-xs">{{ i18n.t('common.loading') }}</p>
       <ul v-else class="max-h-96 overflow-auto">
         <li v-for="item in items" :key="item.id" class="border-b border-line last:border-0">

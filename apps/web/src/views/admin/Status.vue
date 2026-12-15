@@ -27,7 +27,9 @@ onMounted(load);
       {{ i18n.t('common.retry') }}
     </AppButton>
   </PageHeader>
-  <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+  <Transition name="app-message">
+    <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+  </Transition>
   <AppSkeleton v-if="loading" variant="stats" :count="4" />
   <div v-else-if="data" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
     <div v-for="field in ['database', 'storage'] as const" :key="field" class="panel">

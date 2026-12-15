@@ -33,7 +33,9 @@ onMounted(() => perform(load));
       </nav>
     </template>
   </PageHeader>
-  <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+  <Transition name="app-message">
+    <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+  </Transition>
   <section v-if="secret" class="panel space-y-3" aria-live="polite"><p>{{ i18n.t('pigeon.secret_once') }}</p><CopyField :label="i18n.t('pigeon.secret')" :value="secret" /><AppButton @click="secret = ''">{{ i18n.t('common.close') }}</AppButton></section>
   <AppForm class="panel space-y-4" @submit.prevent="create">
     <h2 class="text-lg font-semibold">{{ i18n.t('pigeon.create') }}</h2>

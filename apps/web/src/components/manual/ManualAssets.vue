@@ -82,7 +82,9 @@ defineExpose({ upload, pick });
     <div class="manual-assets-body">
       <div class="flex flex-wrap justify-between gap-3 mb-3"><AppSelect v-model="kind" class="!w-auto" :options="[{ value: '', label: i18n.t('manual.all_assets') }, ...(['image', 'audio', 'video'] as const).map(value => ({ value, label: i18n.t('manual.' + value) }))]" :aria-label="i18n.t('manual.asset_type')" /><AppButton class="btn-primary" :loading="uploading" @click="pick"><AppIcon name="upload" />{{ i18n.t('manual.upload_insert') }}</AppButton></div>
       <p class="text-xs text-muted mb-4">{{ i18n.t('manual.asset_hint') }}</p>
-      <p v-if="error" role="alert" class="alert alert-danger">{{ error }}</p>
+      <Transition name="app-message">
+        <p v-if="error" role="alert" class="alert alert-danger">{{ error }}</p>
+      </Transition>
       <AppSkeleton v-if="(loading || refreshing) && !items.length" variant="grid" :count="3" />
       <div v-else class="manual-assets-grid aria-busy:opacity-60" :aria-busy="refreshing"><article v-for="asset in items" :key="asset.id" class="manual-asset">
         <div class="manual-asset-preview"><img v-if="asset.kind === 'image'" :src="asset.url" :alt="asset.name" loading="lazy" /><AppIcon v-else :name="asset.kind === 'audio' ? 'audiotrack' : 'movie'" /></div>

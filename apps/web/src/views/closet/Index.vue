@@ -140,11 +140,15 @@ onBeforeUnmount(() => { observer?.disconnect(); window.clearTimeout(searchTimer)
       />
       <AppSelect v-model="kind" class="!w-auto" :options="[{ value: '', label: i18n.t('common.all') }, { value: 'skin', label: i18n.t('general.skin') }, { value: 'cape', label: i18n.t('general.cape') }]" :aria-label="i18n.t('skinlib.texture_type')" @change="load(true, true)" />
     </div>
-    <p v-if="error" class="alert alert-danger" role="alert">
-      {{ error }}
-      <AppButton class="ml-2 btn-sm" @click="load()">{{ i18n.t('common.retry') }}</AppButton>
-    </p>
-    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger" role="alert">
+        {{ error }}
+        <AppButton class="ml-2 btn-sm" @click="load()">{{ i18n.t('common.retry') }}</AppButton>
+      </p>
+    </Transition>
+    <Transition name="app-message">
+      <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+    </Transition>
     <!-- 没有内容可保留时（首次加载、空结果刷新）用骨架屏；有内容则保留网格只叠加刷新态 -->
     <AppSkeleton v-if="(loading || refreshing) && !items.length && !hasSelection" variant="grid" />
     <div

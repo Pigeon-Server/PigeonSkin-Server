@@ -491,13 +491,19 @@ onMounted(() => {
     </AppButton>
   </PageHeader>
 
-  <p v-if="loadError" class="alert alert-danger" role="alert">
-    {{ loadError }}
-    <AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton>
-  </p>
+  <Transition name="app-message">
+    <p v-if="loadError" class="alert alert-danger" role="alert">
+      {{ loadError }}
+      <AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton>
+    </p>
+  </Transition>
 
-  <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
-  <p v-if="actionError" class="alert alert-danger" role="alert">{{ actionError }}</p>
+  <Transition name="app-message">
+    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+  </Transition>
+  <Transition name="app-message">
+    <p v-if="actionError" class="alert alert-danger" role="alert">{{ actionError }}</p>
+  </Transition>
 
   <!-- 加载状态：仅在还没有角色数据时用骨架屏占位；保存/改名等操作后的刷新保留原界面 -->
   <AppSkeleton v-if="loading && !players.length" variant="list" :count="3" />
@@ -856,7 +862,9 @@ onMounted(() => {
         </div>
       </div>
 
-      <p v-if="actionError" class="alert alert-danger">{{ actionError }}</p>
+      <Transition name="app-message">
+        <p v-if="actionError" class="alert alert-danger">{{ actionError }}</p>
+      </Transition>
 
       <div class="flex justify-end gap-2 pt-2">
         <AppButton :disabled="busy" @click="createOpen = false">
@@ -894,7 +902,9 @@ onMounted(() => {
         </p>
       </div>
 
-      <p v-if="actionError" class="alert alert-danger">{{ actionError }}</p>
+      <Transition name="app-message">
+        <p v-if="actionError" class="alert alert-danger">{{ actionError }}</p>
+      </Transition>
 
       <div class="flex justify-end gap-2 pt-2">
         <AppButton :disabled="busy" @click="renameOpen = false">

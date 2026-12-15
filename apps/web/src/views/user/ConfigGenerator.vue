@@ -37,12 +37,14 @@ onMounted(() => {
   <PageHeader
     :title="i18n.t('integration.modules.generator')"
   />
-  <p v-if="site.error.value || error" class="alert alert-danger" role="alert">
-    {{ error || i18n.t(site.error.value) }}
-    <AppButton v-if="site.error.value" class="btn-sm ml-2" @click="site.fetch(true)">
-      {{ i18n.t('common.retry') }}
-    </AppButton>
-  </p>
+  <Transition name="app-message">
+    <p v-if="site.error.value || error" class="alert alert-danger" role="alert">
+      {{ error || i18n.t(site.error.value) }}
+      <AppButton v-if="site.error.value" class="btn-sm ml-2" @click="site.fetch(true)">
+        {{ i18n.t('common.retry') }}
+      </AppButton>
+    </p>
+  </Transition>
   <AppSkeleton v-if="!site.ready.value && site.loading.value" variant="detail" :count="3" />
   <div
     v-else-if="site.ready.value"

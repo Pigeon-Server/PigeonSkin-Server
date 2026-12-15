@@ -19,7 +19,9 @@ onMounted(load);
 <template>
   <PageHeader :title="i18n.t('votes.title')"><AppButton @click="load">{{ i18n.t('common.refresh') }}</AppButton></PageHeader>
   <div><AppSelect id="vote-filter" v-model="status" class="!w-auto" :aria-label="i18n.t('votes.status_filter')" :options="[{ value: '', label: i18n.t('votes.all') }, ...['active', 'scheduled', 'ended', 'closed', 'cancelled'].map(state => ({ value: state, label: i18n.t(`votes.states.${state}`) }))]" @change="filter" /></div>
-  <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+  <Transition name="app-message">
+    <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+  </Transition>
   <AppSkeleton v-if="loading && !items.length" variant="stats" :count="3" :columns="3" />
   <p v-else-if="!items.length" class="panel text-muted">{{ i18n.t('votes.empty') }}</p>
   <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3 aria-busy:opacity-60 aria-busy:cursor-progress" :aria-busy="loading">

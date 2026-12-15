@@ -311,9 +311,11 @@ watch(target, (newTarget) => {
               :placeholder="i18n.t('admin.notification_recipient_placeholder')"
               :aria-label="i18n.t('admin.receiver_user')"
             />
-            <p v-if="recipientError" class="text-xs text-danger" role="alert">
-              {{ recipientError }}
-            </p>
+            <Transition name="app-message">
+              <p v-if="recipientError" class="text-xs text-danger" role="alert">
+                {{ recipientError }}
+              </p>
+            </Transition>
           </div>
         </div>
 
@@ -398,8 +400,12 @@ watch(target, (newTarget) => {
         </div>
 
         <!-- 提示与错误状态 -->
-        <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
-        <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+        <Transition name="app-message">
+          <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+        </Transition>
+        <Transition name="app-message">
+          <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+        </Transition>
 
         <!-- 提交按钮 -->
         <div class="flex items-center gap-3 pt-2">

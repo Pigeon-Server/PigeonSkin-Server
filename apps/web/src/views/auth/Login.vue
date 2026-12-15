@@ -178,7 +178,9 @@ async function submit() {
         <div class="flex items-start gap-2 text-sm"><AppCheckbox v-model="mergeConfirmed" :label="i18n.t('auth.conflict_confirm')" /><span>{{ i18n.t('auth.conflict_confirm') }}</span></div>
       </fieldset>
       <div class="flex items-center gap-2 text-sm"><AppCheckbox v-model="keep" :label="i18n.t('auth.keep')" /><span>{{ i18n.t('auth.keep') }}</span></div>
-      <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+      <Transition name="app-message">
+        <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+      </Transition>
       <AppButton type="submit" class="btn btn-primary w-full" :loading="busy">
         {{ i18n.t(conflicts.length ? 'auth.conflict_merge_login' : passkeyPhase ? 'common.continue' : 'auth.login') }}
       </AppButton>

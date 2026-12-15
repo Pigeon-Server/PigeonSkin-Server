@@ -166,13 +166,17 @@ onMounted(load);
       </AppButton>
     </nav>
     <div class="min-w-0 space-y-4">
-      <p v-if="error" class="alert alert-danger" role="alert">
-        {{ error }}
-        <AppButton v-if="!data" class="btn-sm ml-2" :loading="loading" @click="load()">
-          {{ i18n.t('common.retry') }}
-        </AppButton>
-      </p>
-      <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+      <Transition name="app-message">
+        <p v-if="error" class="alert alert-danger" role="alert">
+          {{ error }}
+          <AppButton v-if="!data" class="btn-sm ml-2" :loading="loading" @click="load()">
+            {{ i18n.t('common.retry') }}
+          </AppButton>
+        </p>
+      </Transition>
+      <Transition name="app-message">
+        <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+      </Transition>
       <AppSkeleton v-if="loading && !data" variant="form" :count="4" />
       <template v-else-if="data && status">
         <header class="flex flex-wrap items-center justify-between gap-3">

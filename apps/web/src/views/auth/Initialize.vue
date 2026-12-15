@@ -63,7 +63,9 @@ onMounted(load);
   <div class="space-y-4">
     <h1>{{ i18n.t('auth.initialize.title') }}</h1>
     <AppSkeleton v-if="loading || redirecting" variant="form" :count="4" />
-    <p v-if="error" class="alert alert-danger" role="alert">{{ error }}<AppButton v-if="retryable" class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger" role="alert">{{ error }}<AppButton v-if="retryable" class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+    </Transition>
     <AppForm v-if="!loading && !redirecting && status?.needsInitialization" class="space-y-4" @submit.prevent="submit">
       <label class="block text-sm font-medium" for="init-nickname">{{ i18n.t('auth.nickname') }}<AppInput id="init-nickname" name="nickname" v-model="nickname" class="mt-1" required maxlength="50" autocomplete="nickname" :disabled="busy" /></label>
     <label class="block text-sm font-medium" for="init-email">{{ i18n.t('auth.email') }}<AppInput id="init-email" name="email" v-model="email" type="email" class="mt-1" required autocomplete="email" :disabled="busy" /></label>

@@ -443,7 +443,25 @@
     border: 1px solid var(--v0-border);
     font-size: 13px;
     margin-block: 12px;
-    animation: alert-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .app-message-enter-active,
+    .app-message-leave-active {
+      transition: opacity 160ms ease, translate 160ms ease;
+    }
+    .app-message-enter-from,
+    .app-message-leave-to {
+      opacity: 0;
+      translate: 0 6px;
+    }
+    .app-message-enter-active:focus-within {
+      opacity: 1;
+      translate: none;
+      transition: none;
+    }
+  }
+  .app-message-leave-active {
+    pointer-events: none;
   }
   .alert-danger {
     background: #fff3f3;
@@ -578,13 +596,12 @@
   .app-select-content { opacity: 0; transform: translateY(-4px) scale(.98); transition: opacity 140ms ease, transform 140ms ease, display 140ms allow-discrete, overlay 140ms allow-discrete; }
   .app-select-content:popover-open { opacity: 1; transform: none; }
   @starting-style { .app-select-content:popover-open { opacity: 0; transform: translateY(-4px) scale(.98); } }
-  .app-alert { display: block; border: 1px solid var(--v0-border); border-radius: 8px; padding: 10px 12px; animation: alert-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .app-alert { display: block; border: 1px solid var(--v0-border); border-radius: 8px; padding: 10px 12px; }
   .app-alert-info { background: var(--v0-surface-2); }
   .app-alert-success { border-color: #3b9b6b66; background: #3b9b6b14; color: #247247; }
   .app-alert-warning { border-color: #c68a2566; background: #c68a2514; color: #8a5a0a; }
   .app-alert-danger { border-color: #c63c4a66; background: #c63c4a14; color: #a52a36; }
   .dark .app-alert-success, .dark .app-alert-warning, .dark .app-alert-danger { border-color: var(--v0-border); background: var(--v0-surface-2); color: var(--ink); }
-  @keyframes alert-enter { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
   @keyframes selection-pop { from { opacity: 0; transform: scale(.55); } to { opacity: 1; transform: scale(1); } }
   .app-checkbox {
     display: inline-grid;

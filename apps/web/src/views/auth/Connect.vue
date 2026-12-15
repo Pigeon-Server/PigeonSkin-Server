@@ -52,7 +52,9 @@ onMounted(() => { if (!device.value || code.value) void load(); });
     <h1>{{ i18n.t(device ? 'connect.device_title' : 'connect.authorize_title') }}</h1>
     <p v-if="done" class="alert alert-success" role="status">{{ i18n.t('connect.device_done') }}</p>
     <template v-else>
-      <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+      <Transition name="app-message">
+        <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+      </Transition>
       <AppForm v-if="device && !data" class="space-y-3" @submit.prevent="load">
         <label for="device-code" class="block">{{ i18n.t('connect.device_code') }}</label>
         <AppInput id="device-code" name="device-code" v-model="code" class="uppercase" maxlength="20" autocomplete="off" required />

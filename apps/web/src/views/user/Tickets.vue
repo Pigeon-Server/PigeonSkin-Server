@@ -181,21 +181,25 @@ onBeforeUnmount(() => {
     </div>
   </PageHeader>
 
-  <AppAlert v-if="notice" variant="success">
-    <div class="flex items-center justify-between gap-3">
-      <span>{{ notice }}</span>
-      <button type="button" class="opacity-70 hover:opacity-100" @click="notice = ''">
-        <AppIcon name="close" class="!text-base" />
-      </button>
-    </div>
-  </AppAlert>
+  <Transition name="app-message">
+    <AppAlert v-if="notice" variant="success">
+      <div class="flex items-center justify-between gap-3">
+        <span>{{ notice }}</span>
+        <button type="button" class="opacity-70 hover:opacity-100" @click="notice = ''">
+          <AppIcon name="close" class="!text-base" />
+        </button>
+      </div>
+    </AppAlert>
+  </Transition>
 
-  <AppAlert v-if="error" variant="danger">
-    <div class="flex items-center justify-between gap-3">
-      <span>{{ error }}</span>
-      <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton>
-    </div>
-  </AppAlert>
+  <Transition name="app-message">
+    <AppAlert v-if="error" variant="danger">
+      <div class="flex items-center justify-between gap-3">
+        <span>{{ error }}</span>
+        <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton>
+      </div>
+    </AppAlert>
+  </Transition>
 
   <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
     <!-- 左侧：工单列表卡片 -->

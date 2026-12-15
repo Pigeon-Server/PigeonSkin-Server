@@ -57,10 +57,12 @@ async function apply() {
 </script>
 <template>
   <AppDialog v-model="open" :title="i18n.t('skinlib.apply')" :busy="busy" dialog-class="app-dialog-autocomplete">
-    <p v-if="error" class="alert alert-danger" role="alert">
-      {{ error }}
-      <AppButton @click="load">{{ i18n.t('common.retry') }}</AppButton>
-    </p>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger" role="alert">
+        {{ error }}
+        <AppButton @click="load">{{ i18n.t('common.retry') }}</AppButton>
+      </p>
+    </Transition>
     <p v-if="loading" role="status">{{ i18n.t('common.loading') }}</p>
     <AppForm v-else-if="players.length" @submit.prevent="apply">
       <label class="mb-2 block" for="apply-player">{{ i18n.t('skinlib.select_player') }}</label>

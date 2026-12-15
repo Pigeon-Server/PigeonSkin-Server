@@ -77,8 +77,12 @@ async function submit() {
       <AppButton class="btn-primary w-full" type="submit" :loading="busy" :disabled="method === 'passkey' && !supported">{{ i18n.t('security.verify') }}</AppButton>
       <AppButton v-if="ceremony" class="btn w-full" @click="cancelPasskeyCeremony()">{{ i18n.t('common.cancel') }}</AppButton>
     </template>
-    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
-    <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+    <Transition name="app-message">
+      <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+    </Transition>
+    <Transition name="app-message">
+      <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+    </Transition>
     <AppButton v-if="expired && reauth" class="btn" @click="emit('restart')">{{ i18n.t('security.verify_identity') }}</AppButton>
     <router-link v-else-if="expired" to="/login" class="btn">{{ i18n.t('security.restart_login') }}</router-link>
   </AppForm>

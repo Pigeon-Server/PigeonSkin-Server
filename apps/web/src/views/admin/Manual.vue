@@ -149,8 +149,12 @@ onMounted(() => { void refresh(); });
     <AppButton class="btn-primary" :disabled="busy || !ready" @click="create"><AppIcon name="add" />{{ i18n.t('manual.add') }}</AppButton>
     <router-link v-if="!newPage" :to="{ path: `/manual${slug ? `/${slug}` : ''}`, query: { lang: editingLocale } }" class="btn"><AppIcon name="open_in_new" />{{ i18n.t('manual.read') }}</router-link>
   </PageHeader>
-  <p v-if="error" class="alert alert-danger" role="alert">{{ error }}<AppButton class="btn-sm ml-2" :disabled="busy" @click="refresh">{{ i18n.t('common.retry') }}</AppButton></p>
-  <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+  <Transition name="app-message">
+    <p v-if="error" class="alert alert-danger" role="alert">{{ error }}<AppButton class="btn-sm ml-2" :disabled="busy" @click="refresh">{{ i18n.t('common.retry') }}</AppButton></p>
+  </Transition>
+  <Transition name="app-message">
+    <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+  </Transition>
   <section class="panel space-y-4">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div class="min-w-0 w-full sm:w-80"><label for="manual-document" class="block text-sm font-medium mb-1">{{ i18n.t('manual.document') }}</label><AppSelect id="manual-document" :model-value="newPage ? '__new__' : slug" :disabled="busy" :options="[{ value: '__new__', label: i18n.t('manual.new_page'), disabled: true }, ...editorGroups.flatMap(group => group.pages.map(page => ({ value: page.slug, label: `${group.title} · ${page.title}` })))]" @change="select" /></div>

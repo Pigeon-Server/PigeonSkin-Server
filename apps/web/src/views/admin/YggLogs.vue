@@ -50,10 +50,12 @@ onMounted(load);
       :placeholder="i18n.t('general.search')"
       @submit="page = 1; load()"
     />
-  <p v-if="error" class="alert alert-danger" role="alert">
-    {{ error }}
-    <AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton>
-  </p>
+  <Transition name="app-message">
+    <p v-if="error" class="alert alert-danger" role="alert">
+      {{ error }}
+      <AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton>
+    </p>
+  </Transition>
   <AppSkeleton v-if="loading && !items.length" variant="table" :count="6" />
   <div v-else class="overflow-x-auto rounded-xl border border-line bg-surface aria-busy:opacity-60 aria-busy:cursor-progress" :aria-busy="loading">
     <table class="table">

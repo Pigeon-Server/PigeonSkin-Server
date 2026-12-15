@@ -418,8 +418,12 @@ async function removeTexture() {
     <!-- 详情主视区 -->
     <div v-else-if="texture" class="w-full space-y-6">
       <!-- 反馈信息横幅 -->
-      <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
-      <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}</p>
+      <Transition name="app-message">
+        <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
+      </Transition>
+      <Transition name="app-message">
+        <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}</p>
+      </Transition>
 
       <!-- 双栏响应式内容网格 -->
       <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -468,7 +472,9 @@ async function removeTexture() {
                 :disabled="descriptionBusy"
                 class="mt-3"
               />
-              <p v-if="descErr" class="alert alert-danger mt-2" role="alert">{{ descErr }}</p>
+              <Transition name="app-message">
+                <p v-if="descErr" class="alert alert-danger mt-2" role="alert">{{ descErr }}</p>
+              </Transition>
               <div class="mt-3 flex gap-2">
                 <AppButton
                   class="btn-primary"
@@ -776,7 +782,9 @@ async function removeTexture() {
     <!-- 举报对话框 -->
     <AppDialog v-model="reportOpen" :title="i18n.t('skinlib.report.title')" :busy="busy">
       <AppForm class="space-y-3" @submit.prevent="submitReport">
-        <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}</p>
+        <Transition name="app-message">
+          <p v-if="errMsg" class="alert alert-danger" role="alert">{{ errMsg }}</p>
+        </Transition>
         <label for="report-reason" class="text-sm font-medium">{{ i18n.t('skinlib.report.reason') }}</label>
         <AppInput
           id="report-reason"

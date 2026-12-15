@@ -13,7 +13,9 @@ onMounted(load);
 </script>
 <template>
   <h1>{{ i18n.t('setup.title') }}</h1>
-  <p v-if="error" class="alert alert-danger" role="alert">{{ error }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+  <Transition name="app-message">
+    <p v-if="error" class="alert alert-danger" role="alert">{{ error }}<AppButton class="btn-sm ml-2" @click="load">{{ i18n.t('common.retry') }}</AppButton></p>
+  </Transition>
   <p v-if="loading" role="status">{{ i18n.t('common.loading') }}</p>
   <EmptyState v-else-if="status?.locked" :title="i18n.t('setup.locked')" icon="lock"><router-link to="/login" class="btn">{{ i18n.t('general.login') }}</router-link></EmptyState>
   <AppForm v-else-if="status?.available" class="space-y-4" @submit.prevent="submit">

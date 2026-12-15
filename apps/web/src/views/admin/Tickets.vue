@@ -127,12 +127,14 @@ onMounted(load);
     </div>
   </PageHeader>
 
-  <AppAlert v-if="error" variant="danger">
-    <div class="flex items-center justify-between gap-3">
-      <span>{{ error }}</span>
-      <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton>
-    </div>
-  </AppAlert>
+  <Transition name="app-message">
+    <AppAlert v-if="error" variant="danger">
+      <div class="flex items-center justify-between gap-3">
+        <span>{{ error }}</span>
+        <AppButton class="btn-sm" @click="load">{{ i18n.t('common.retry') }}</AppButton>
+      </div>
+    </AppAlert>
+  </Transition>
 
   <!-- 筛选控制栏 -->
   <section class="panel p-3.5 space-y-3">

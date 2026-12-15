@@ -48,7 +48,9 @@ function remove(domain: string) {
         {{ i18n.t('common.add') }}
       </AppButton>
     </div>
-    <p v-if="error" class="text-xs text-danger" role="alert">{{ error }}</p>
+    <Transition name="app-message">
+      <p v-if="error" class="text-xs text-danger" role="alert">{{ error }}</p>
+    </Transition>
     <div class="flex flex-wrap gap-2">
       <span
         v-for="domain in domains"

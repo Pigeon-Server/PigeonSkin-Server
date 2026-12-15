@@ -42,7 +42,9 @@ async function submit() {
         <AppInput id="fp-email" name="email" v-model="email" type="email" required autocomplete="email" />
       </div>
       <VerificationChallenge ref="challenge" v-model="captchaToken" v-model:randstr="captchaRandstr" />
-      <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+      <Transition name="app-message">
+        <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
+      </Transition>
       <AppButton type="submit" class="btn btn-primary w-full" :loading="busy">
         {{ i18n.t('general.submit') }}
       </AppButton>

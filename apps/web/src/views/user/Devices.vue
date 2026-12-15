@@ -91,7 +91,9 @@ onMounted(load);
     <PageHeader :title="i18n.t('devices.title')" />
 
     <p class="text-sm text-muted">{{ i18n.t('devices.intro') }}</p>
-    <p v-if="error" class="text-sm text-red-600" role="alert">{{ error }}</p>
+    <Transition name="app-message">
+      <p v-if="error" class="text-sm text-red-600" role="alert">{{ error }}</p>
+    </Transition>
 
     <!-- 首次加载占位；踢除设备后的刷新保留原有列表 -->
     <AppSkeleton v-if="loading && !browserDevices.length && !launcherDevices.length" variant="list" :count="4" />
