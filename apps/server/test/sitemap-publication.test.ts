@@ -80,10 +80,15 @@ describe('R2 sitemap 发布', () => {
     await env.DB.prepare('UPDATE textures SET likes=likes+1 WHERE id=?').bind(texture!.id).run();
     expect(await env.DB.prepare("SELECT version FROM public_cache_versions WHERE scope='sitemap'").first()).toEqual(revision);
     const previous = await serveSitemap(new Request('https://local.example/sitemap.xml'), source, createExecutionContext());
-    expect(await previous.text()).toContain(`/skinlib/${texture!.id}`);
+    const published = await previous.text();
+    expect(published).toContain(`/skinlib/${texture!.id}`);
+    expect(published).toContain('/skinlib?lang=ja_JP</loc>');
+    expect(published).toContain(`<image:image><image:loc>${source.APP_URL}/preview/${'a'.repeat(64)}?`);
     await env.DB.prepare("UPDATE textures SET visibility='private' WHERE id=?").bind(texture!.id).run();
     await publishSitemap(source);
     const updated = await serveSitemap(new Request('https://local.example/sitemap.xml'), source, createExecutionContext());
-    expect(await updated.text()).not.toContain(`/skinlib/${texture!.id}</loc>`);
+    const privateBody = await updated.text();
+    expect(privateBody).not.toContain(`/skinlib/${texture!.id}</loc>`);
+    expect(privateBody).not.toContain(`/preview/${'a'.repeat(64)}`);
   });
 });

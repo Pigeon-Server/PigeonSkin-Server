@@ -38,6 +38,7 @@ export interface Bindings {
   ENVIRONMENT: 'development' | 'preview' | 'production';
   /** 规范 Origin，用于邮件链接与绝对 URL */
   APP_URL: string;
+  INDEXNOW_KEY?: string;
   MAIL_FROM: string;
   /** 邮件驱动：resend（HTTP API）或 smtp（直连 SMTP，走 cloudflare:sockets） */
   MAIL_DRIVER?: string;

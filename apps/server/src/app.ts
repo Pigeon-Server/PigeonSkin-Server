@@ -66,6 +66,11 @@ export function createApp() {
   // 直接服务、不进 Worker（见 wrangler.jsonc run_worker_first），其安全头与
   // 缓存声明在 web/public/_headers。
   app.use('*', blockedCrawlerGuard());
+  app.on(['GET', 'HEAD'], '/indexnow-key.txt', c => {
+    const key = c.env.INDEXNOW_KEY;
+    if (!key || !/^[a-zA-Z0-9-]{8,128}$/.test(key) || new URL(c.req.url).origin !== new URL(c.env.APP_URL).origin) return new Response(null, { status: 404 });
+    return new Response(c.req.method === 'HEAD' ? null : key, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300', 'x-robots-tag': 'noindex' } });
+  });
   app.use('*', async (c, next) => /^\/(?:sitemap(?:-\d+)?\.xml|robots\.txt)$/.test(c.req.path) && ['GET', 'HEAD'].includes(c.req.method) ? serveSitemap(c.req.raw, c.env, c.executionCtx) : next());
   app.use('*', publicResponseCache());
   app.use('*', usageBudgetGuard());

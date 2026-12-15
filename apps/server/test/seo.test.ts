@@ -169,5 +169,41 @@ describe('公开 HTML 与搜索元数据', () => {
     expect(html).toContain('hreflang="zh-TW"');
     expect(html).toContain('hreflang="x-default"');
     expect(html).not.toContain('Minecraft 皮肤与披风');
+    expect(html).toContain('/manual/quick-start?lang=ja_JP');
+    expect(html).toContain('スキンとマントを自分のものにしましょう');
+  });
+  it('uses existing translations on crawlable skin listings and detail pages', async () => {
+    const id = await texture('public', '原始皮肤');
+    const privateId = await texture('private', '原始私密皮肤');
+    for (const [tid, name] of [[id, '日本語のスキン'], [privateId, '非公開の翻訳']] as const) {
+      await env.DB.prepare("INSERT INTO texture_translations(tid,locale,name,description,created_at,updated_at) VALUES (?,'ja_JP',?,'日本語の説明',0,0)").bind(tid, name).run();
+    }
+    const list = await (await request('/skinlib?lang=ja_JP')).text();
+    expect(list).toContain(`href="/skinlib/${id}?lang=ja_JP">日本語のスキン`);
+    expect(list).not.toContain('非公開の翻訳');
+    const detail = await (await request(`/skinlib/${id}?lang=ja_JP`)).text();
+    expect(detail).toContain('<h1>日本語のスキン</h1>');
+    expect(detail).toContain('日本語の説明');
+    expect(detail).toContain('"inLanguage":"ja"');
+    const privateResponse = await request(`/skinlib/${privateId}?lang=ja_JP`);
+    expect(privateResponse.headers.get('x-robots-tag')).toContain('noindex');
+    expect(await privateResponse.text()).not.toContain('非公開の翻訳');
+  });
+  it('serves only the configured host’s public IndexNow verification file', async () => {
+    const key = 'test-indexnow-key';
+    const context = createExecutionContext();
+    const source = { ...env, ASSETS: assets, APP_URL: 'https://skin.example', INDEXNOW_KEY: key } as Bindings;
+    const app = createApp();
+    const url = 'https://skin.example/indexnow-key.txt';
+    const get = await app.fetch(new Request(url), source, context);
+    expect(get.status).toBe(200);
+    expect(await get.text()).toBe(key);
+    expect(get.headers.get('x-robots-tag')).toBe('noindex');
+    const head = await app.fetch(new Request(url, { method: 'HEAD' }), source, context);
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+    expect((await app.fetch(new Request(url), { ...source, INDEXNOW_KEY: '' }, context)).status).toBe(404);
+    expect((await app.fetch(new Request('https://other.example/indexnow-key.txt'), source, context)).status).toBe(404);
+    await waitOnExecutionContext(context);
   });
 });
