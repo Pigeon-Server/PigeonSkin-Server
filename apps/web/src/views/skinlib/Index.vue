@@ -645,7 +645,7 @@ onBeforeUnmount(() => {
         <TextureCard
           v-for="(item, index) in items"
           :key="item.id"
-          :style="{ '--skinlib-card-delay': `${(index % perPage) * 48}ms` }"
+          :style="{ '--skinlib-card-delay': `${(index % perPage) * 72}ms` }"
           :texture="item"
           :collected="closet.has(item.id)"
           :busy="busyId === item.id"
@@ -712,7 +712,7 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: no-preference) {
   .skinlib-card-enter-active {
-    animation: skinlib-card-in 160ms cubic-bezier(0.2, 0.7, 0.3, 1) var(--skinlib-card-delay, 0ms) both;
+    animation: skinlib-card-in 240ms cubic-bezier(0.2, 0.7, 0.3, 1) var(--skinlib-card-delay, 0ms) both;
   }
 
   @keyframes skinlib-card-in {
