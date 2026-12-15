@@ -72,6 +72,11 @@ const hasFilters = computed(() => {
   );
 });
 
+function queryPage() {
+  const value = Number(route.query.page);
+  return Number.isInteger(value) && value > 0 ? value : 1;
+}
+
 function parseQuery() {
   const queryFilter = route.query.filter as string;
   filter.value = FILTERS.includes(queryFilter as Filter) ? (queryFilter as Filter) : 'all';
@@ -90,8 +95,7 @@ function parseQuery() {
   mine.value = route.query.mine === 'true';
   sort.value = route.query.sort === 'likes' ? 'likes' : 'created';
 
-  const queryPage = Number(route.query.page);
-  page.value = Number.isInteger(queryPage) && queryPage > 0 ? queryPage : 1;
+  page.value = queryPage();
 }
 
 function updateQuery() {
@@ -106,14 +110,15 @@ function updateQuery() {
   void router.push({ query: newQuery });
 }
 
-function buildCacheKey(): string {
+function buildCacheKey(targetPage = page.value): string {
   const parameters = {
     filter: filter.value,
     keyword: appliedKeyword.value,
     uploader: uploader.value,
     mine: mine.value,
     sort: sort.value,
-    page: page.value,
+    page: targetPage,
+    locale: i18n.locale.value,
     uid: session.user.value?.id ?? 0,
     role: session.user.value?.role ?? 'guest',
   };
@@ -168,12 +173,15 @@ function saveCache() {
 }
 
 async function loadData() {
+  const requestId = ++activeRequestId;
   if (!session.loaded.value) {
     await session.fetchSession();
   }
+  if (requestId !== activeRequestId) return;
 
-  const requestId = ++activeRequestId;
-  const cacheKey = buildCacheKey();
+  const target = queryPage();
+  const params = buildParams(1);
+  const cacheKey = buildCacheKey(target);
   activeCacheKey = cacheKey;
   loadingMore.value = false;
 
@@ -187,6 +195,7 @@ async function loadData() {
     loading.value = false;
     error.value = '';
     await nextTick();
+    if (requestId !== activeRequestId) return;
     observeSentinel();
     if (cached.scrollY > 0) {
       window.scrollTo({ top: cached.scrollY, behavior: 'instant' });
@@ -195,12 +204,11 @@ async function loadData() {
   }
 
   // URL 中的 page 表示已加载到第几页，需要从第 1 页依次补齐
-  const target = Math.max(1, page.value);
   loading.value = true;
   error.value = '';
 
   try {
-    const result = await withSkinlibChallenge((headers) => textureApi.list(buildParams(1), headers));
+    const result = await withSkinlibChallenge((headers) => textureApi.list(params, headers));
     if (requestId !== activeRequestId) return;
 
     items.value = result.items;
@@ -209,7 +217,7 @@ async function loadData() {
     page.value = result.page;
 
     for (let next = 2; next <= Math.min(target, totalPages.value); next++) {
-      const current = await withSkinlibChallenge((headers) => textureApi.list(buildParams(next), headers));
+      const current = await withSkinlibChallenge((headers) => textureApi.list({ ...params, page: next }, headers));
       if (requestId !== activeRequestId) return;
 
       items.value = [...items.value, ...current.items];
@@ -227,6 +235,7 @@ async function loadData() {
     }
 
     await nextTick();
+    if (requestId !== activeRequestId) return;
     observeSentinel();
     saveCache();
   } catch (err) {
@@ -243,11 +252,12 @@ async function loadMore() {
   if (loading.value || loadingMore.value || !hasMore.value) return;
 
   const requestId = activeRequestId;
+  const params = buildParams(page.value + 1);
   loadingMore.value = true;
   error.value = '';
 
   try {
-    const result = await withSkinlibChallenge((headers) => textureApi.list(buildParams(page.value + 1), headers));
+    const result = await withSkinlibChallenge((headers) => textureApi.list(params, headers));
     if (requestId !== activeRequestId) return;
 
     items.value = [...items.value, ...result.items];
@@ -412,6 +422,11 @@ watch(
   },
 );
 
+watch(i18n.locale, () => {
+  saveScrollPosition();
+  void loadData();
+});
+
 parseQuery();
 
 onMounted(() => {
@@ -436,6 +451,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  activeRequestId++;
   saveScrollPosition();
   observer?.disconnect();
 });
