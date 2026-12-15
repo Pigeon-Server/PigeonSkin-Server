@@ -334,7 +334,7 @@ describe('Skinlib Index View', () => {
     await settle();
     const first = wrapper.get('[data-id="1"]').element;
     const delay = (id: number) => wrapper.get<HTMLElement>(`[data-id="${id}"]`).element.style.getPropertyValue('--skinlib-card-delay');
-    const expectedDelays = Array.from({ length: 24 }, (_, index) => `${index * 48}ms`);
+    const expectedDelays = Array.from({ length: 24 }, (_, index) => `${index * 72}ms`);
     expect(Array.from({ length: 24 }, (_, index) => delay(index + 1))).toEqual(expectedDelays);
 
     FakeIntersectionObserver.instances[0]!.emit();

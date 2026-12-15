@@ -447,7 +447,7 @@
   @media (prefers-reduced-motion: no-preference) {
     .app-message-enter-active,
     .app-message-leave-active {
-      transition: opacity 160ms ease, translate 160ms ease;
+      transition: opacity 240ms ease, translate 240ms ease;
     }
     .app-message-enter-from,
     .app-message-leave-to {
