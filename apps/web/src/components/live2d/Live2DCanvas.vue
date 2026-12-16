@@ -14,7 +14,6 @@ const i18n = useI18n();
 const voice = useLive2DVoice();
 const canvas = ref<HTMLCanvasElement | null>(null);
 const canvasKey = ref(0);
-const voiceElement = ref<HTMLAudioElement | null>(null);
 const hasVoice = ref(false);
 const loading = ref(true);
 const failed = ref(false);
@@ -28,9 +27,11 @@ let currentModel: Live2DModel | null = null;
 let releaseCurrentTextures: (() => void) | null = null;
 let playMotion: ((group: string, index: number) => Promise<boolean>) | null = null;
 let audio: HTMLAudioElement | null = null;
-let audioGeneration = 0;
+let interaction: AbortController | null = null;
+let voiceStarted = false;
+const voiceStartTimeout = 2000;
+const motionLoadTimeout = 4000;
 const voiceFadeDuration = 180;
-let interactionGeneration = 0;
 let requestController: AbortController | null = null;
 let initialTransform: { scale: number; x: number; y: number } | null = null;
 let drag: { id: number; x: number; y: number; left: number; top: number } | null = null;
@@ -114,77 +115,99 @@ function fadeOutVoice(element: HTMLAudioElement): Promise<void> {
   });
 }
 
+function releaseVoice(element: HTMLAudioElement) {
+  element.ontimeupdate = null;
+  element.onended = null;
+  element.pause();
+  element.removeAttribute('src');
+  element.load();
+}
+
 function stopVoice() {
-  audioGeneration++;
+  interaction?.abort();
+  interaction = null;
   const element = audio;
+  const started = voiceStarted;
   audio = null;
+  voiceStarted = false;
   if (!element) return;
   element.ontimeupdate = null;
   element.onended = null;
-  element.onerror = null;
-  void fadeOutVoice(element).then(() => {
-    element.pause();
-    element.removeAttribute('src');
-    element.load();
-    element.volume = 1;
+  if (started && !element.paused && !document.hidden) {
+    const timer = window.setTimeout(() => releaseVoice(element), voiceFadeDuration + 50);
+    void fadeOutVoice(element).then(() => {
+      window.clearTimeout(timer);
+      if (element.hasAttribute('src')) releaseVoice(element);
+    });
+  } else releaseVoice(element);
+}
+
+function waitForPlayback<T>(promise: Promise<T>, signal: AbortSignal, timeout: number): Promise<T | undefined> {
+  return new Promise(resolve => {
+    const finish = (result?: T) => {
+      window.clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      resolve(result);
+    };
+    const cancel = () => finish();
+    const timer = window.setTimeout(cancel, timeout);
+    signal.addEventListener('abort', cancel, { once: true });
+    void promise.then(finish, cancel);
+    if (signal.aborted) cancel();
   });
 }
 
 async function performMotion(group: string) {
-  const interactionId = ++interactionGeneration;
   const model = currentModel;
-  if (!model || !playMotion) return;
+  const startMotion = playMotion;
+  if (!model || !startMotion || document.hidden) return;
   const manager = model.internalModel.motionManager;
   const definitions = manager.definitions[group];
   if (!definitions?.length) return;
   const index = Math.floor(Math.random() * definitions.length);
   const sound = motionVoice(definitions[index]);
   stopVoice();
-  if (!voice.muted.value && sound) {
-    audio = voiceElement.value;
-    if (audio) {
-      audio.src = manager.settings.resolveURL(sound);
-      const playingAudio = audio;
-      const audioId = ++audioGeneration;
-      playingAudio.volume = 1;
-      let fading = false;
-      const finishVoice = () => {
-        if (audioId !== audioGeneration || audio !== playingAudio) return;
-        playingAudio.ontimeupdate = null;
-        playingAudio.onended = null;
-        playingAudio.onerror = null;
-        playingAudio.volume = 1;
-        audio = null;
-      };
-      const fadeTail = () => {
-        if (fading || audioId !== audioGeneration || audio !== playingAudio) return;
-        fading = true;
-        void fadeOutVoice(playingAudio).then(() => {
-          if (audioId === audioGeneration && audio === playingAudio) finishVoice();
-        });
-      };
-      playingAudio.ontimeupdate = () => {
-        if (Number.isFinite(playingAudio.duration) && playingAudio.duration - playingAudio.currentTime <= voiceFadeDuration / 1000) fadeTail();
-      };
-      playingAudio.onended = finishVoice;
-      playingAudio.onerror = () => {
-        // 音频文件损坏/解码失败（MediaError code 3）只会重复触发，清理监听并
-        // 静默放弃本次语音，不刷控制台
-        playingAudio.ontimeupdate = null;
-        playingAudio.onended = null;
-        playingAudio.onerror = null;
-        if (audioId === audioGeneration && audio === playingAudio) audio = null;
-      };
-      void playingAudio.play().catch(error => {
-        if (audioId === audioGeneration && error?.name !== 'AbortError') console.error('Live2D voice playback failed', playingAudio.src, error);
-      });
-    }
-  }
+  const attempt = new AbortController();
+  interaction = attempt;
+  const isCurrent = () => !attempt.signal.aborted && model === currentModel;
   try {
-    const played = await playMotion(group, index);
-    if (!played && model === currentModel && interactionId === interactionGeneration) stopVoice();
+    if (!voice.muted.value && sound) {
+      const element = new Audio();
+      audio = element;
+      element.preload = 'auto';
+      element.src = manager.settings.resolveURL(sound);
+      // Decode the motion before speech starts. For a cached motion, play() stays
+      // in the original click/keypress so media activation is not lost.
+      if (!manager.motionGroups[group]?.[index]) {
+        const motion = await waitForPlayback(manager.loadMotion(group, index), attempt.signal, motionLoadTimeout);
+        if (!isCurrent()) return;
+        if (!motion) { stopVoice(); return; }
+      }
+      const started = await waitForPlayback(element.play().then(() => true), attempt.signal, voiceStartTimeout);
+      if (!isCurrent()) return;
+      if (!started) {
+        audio = null;
+        releaseVoice(element);
+      } else {
+        voiceStarted = true;
+        element.onended = () => {
+          if (audio !== element) return;
+          audio = null;
+          voiceStarted = false;
+          releaseVoice(element);
+        };
+        element.ontimeupdate = () => {
+          if (Number.isFinite(element.duration) && element.duration - element.currentTime <= voiceFadeDuration / 1000) {
+            element.ontimeupdate = null;
+            void fadeOutVoice(element);
+          }
+        };
+      }
+    }
+    const played = await startMotion(group, index);
+    if (!played && isCurrent()) stopVoice();
   } catch (error) {
-    if (model === currentModel && interactionId === interactionGeneration) { stopVoice(); console.error('Live2D interaction failed', props.model.url, error); }
+    if (isCurrent()) { stopVoice(); console.error('Live2D interaction failed', props.model.url, error); }
   }
 }
 
@@ -465,7 +488,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-show="!failed" class="relative" :style="{ width: `${width}px`, height: `${height}px` }">
-    <audio ref="voiceElement" preload="none" hidden />
     <canvas :key="canvasKey" ref="canvas" class="live2d-canvas" :class="{ ready: canvasReady }" :aria-label="i18n.t('live2d.character', { name: model.name })" :aria-hidden="!canvasReady" role="img" :tabindex="canvasReady ? 0 : -1" :style="allowTransform ? { cursor: 'grab', touchAction: 'none' } : undefined" @pointerdown="beginTransform" @pointermove="pointerMove" @pointerup="endTransform" @pointercancel="endTransform" @wheel="wheel" @click="interact" @keydown.enter.prevent="interact" @keydown.space.prevent="interact" @webglcontextlost="contextLost" />
     <Transition name="live2d-tools">
       <Live2DToolbar v-if="allowTransform && canvasReady" class="absolute right-0 top-12" :muted="voice.muted.value" :has-voice="hasVoice" @mute="voice.toggle" @action="action" @capture="capture" @zoom="zoom" @reset="reset" />
