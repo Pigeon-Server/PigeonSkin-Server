@@ -14,7 +14,7 @@ import { syncOfficialResources } from './services/official-updates.ts';
 import { getSettingBool } from './core/settings-reader.ts';
 import { startTextureSanitize, textureSanitizeStatus } from './services/texture-sanitize.ts';
 import { writeTaskRun } from './services/task-runs.ts';
-import { dispatchSearchSubmissions, processSearchSubmissions, searchEngines, type SearchQueueMessage } from './services/search-submissions.ts';
+import { dispatchSearchSubmissions, kickSearchSubmissions, processSearchSubmissions, searchEngines, type SearchQueueMessage } from './services/search-submissions.ts';
 import { processBroadcastEmail, type EmailQueueMessage } from './services/email.ts';
 
 /** 跑一个任务并记录结果。任务自身的异常在这里收敛成 ok=0 的记录，不向外抛。 */
@@ -52,7 +52,7 @@ export async function runScheduledTasks(event: unknown, env: Bindings, ctx: { wa
   if (configurationProblem) {
     ctx.waitUntil(writeTaskRun(env, 'configuration', false, `${configurationProblem}（已跳过搜索提交）`, Date.now()));
   } else {
-    ctx.waitUntil(dispatchSearchSubmissions(configured));
+    ctx.waitUntil(dispatchSearchSubmissions(configured).catch(error => recordTaskRun(configured, 'search_submissions', () => { throw error; })));
   }
   if (configured.OFFICIAL_CATALOG_ENABLED !== 'false' && await getSettingBool(configured, 'official_resources_auto_update')) ctx.waitUntil(recordTaskRun(configured, 'official_resources', () => syncOfficialResources(configured)));
   // 存量材质元数据清理：只处理 sanitized=0 的行，全部清理完就是一次空查（零成本）。
@@ -107,7 +107,8 @@ export async function processQueueBatch(batch: MessageBatch<SearchQueueMessage |
     }
     if (!searchEngines.includes(message.body.engine)) { message.ack(); continue; }
     try {
-      await processSearchSubmissions(env, message.body.engine);
+      const fullBatches = await processSearchSubmissions(env, message.body.engine);
+      if (fullBatches.length) await kickSearchSubmissions(env, fullBatches);
       message.ack();
     } catch (error) { await noteD1Failure(env, error); message.retry({ delaySeconds: 300 }); }
   }

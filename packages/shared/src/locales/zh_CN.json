@@ -1673,7 +1673,7 @@
     },
     "search": {
       "title": "提交状态",
-      "help": "公开皮肤与披风的新增、修改会自动加入队列，后台每小时提交，失败最多尝试 5 次。补交仅包含当前公开材质。提交被接受不代表已被搜索引擎收录。",
+      "help": "启用后会补入已有公开内容，新增或修改公开内容也会自动入队。Google 提交一份站点地图，Bing 和百度按页面提交。提交不等于收录。",
       "queue_required": "异步队列尚未绑定，配置队列后才会处理待提交任务。",
       "google_help": "通过 Search Console API 提交 Sitemap；普通皮肤页面不支持 Google Indexing API。",
       "bing_help": "通过 IndexNow 通知 Bing 及参与该协议的搜索引擎。",
@@ -1683,7 +1683,8 @@
       "webmaster": "打开站长平台",
       "sitemap": "Sitemap 地址",
       "site_required": "请先在站点配置中填写可公开访问的 HTTPS 站点地址。",
-      "submit_all": "补交全部公开材质",
+      "submit_all": "为所有已启用引擎补齐任务",
+      "backfill_failed": "设置已保存，但 {engines} 有存量任务未能入队。可用「加入提交队列」重新补齐。",
       "queued": "已加入 {count} 个提交任务。",
       "queue_engine": "加入 {engine} 提交队列",
       "retried": "已重新排队 {count} 个失败任务。",

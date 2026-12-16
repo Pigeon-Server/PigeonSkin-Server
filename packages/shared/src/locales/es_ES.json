@@ -1673,7 +1673,7 @@
     },
     "search": {
       "title": "Estado de envío",
-      "help": "Los aspectos y capas públicos nuevos y actualizados se ponen en cola automáticamente para un procesamiento asincrónico cada hora, con hasta 5 intentos. Los envíos masivos incluyen solo texturas públicas actualmente y esperan el próximo envío programado. La aceptación no garantiza la indexación.",
+      "help": "Al activar un motor, se pone en cola el contenido público existente. El contenido público nuevo o actualizado se añade automáticamente. Google recibe un mapa del sitio; Bing y Baidu, páginas individuales. El envío no garantiza la indexación.",
       "queue_required": "La cola asincrónica no está vinculada. Las tareas permanecen pendientes hasta que se configura la cola.",
       "google_help": "Envíe mapas del sitio a través de Search Console API. Las páginas skin normales no son compatibles con la indexación de Google API.",
       "bing_help": "Notifique a Bing y a otros motores de búsqueda participantes a través de IndexNow.",
@@ -1683,7 +1683,8 @@
       "webmaster": "Abrir plataforma para webmasters",
       "sitemap": "URL del mapa del sitio",
       "site_required": "Primero, establezca una URL de sitio HTTPS de acceso público en la configuración del sitio.",
-      "submit_all": "Enviar todas las texturas públicas",
+      "submit_all": "Añadir los envíos pendientes de todos los motores activos",
+      "backfill_failed": "La configuración se guardó, pero no se pudo añadir todo el contenido existente a la cola de {engines}. Usa el botón de añadir a la cola para volver a intentarlo.",
       "queued": "Tareas de envío {count} en cola.",
       "queue_engine": "Poner en cola para {engine}",
       "retried": "Se han vuelto a poner en cola {count} tareas fallidas.",

@@ -908,10 +908,14 @@ export interface AuditLogItem {
 }
 
 export type SearchSubmissionEngine = 'google' | 'bing' | 'baidu';
+export type SearchSubmissionBackfill =
+  | { engine: SearchSubmissionEngine; queued: number }
+  | { engine: SearchSubmissionEngine; queued: null; reason: 'backfill_failed' | 'invalid_site_url' };
 
 export interface SearchSubmissionStatus {
   root: string;
   queueConfigured: boolean;
+  blockedReason?: 'invalid_site_url' | 'queue_unavailable' | null;
   sitemapUrl: string;
   enabled: Record<string, boolean>;
   counts: Array<{ engine: string; status: string; count: number }>;
@@ -1136,7 +1140,7 @@ export const adminApi = {
     }>(`/api/v1/admin/settings?locale=${locale}`),
 
   patchSettings: (settings: Array<{ key: string; value: unknown; locale?: string }>) =>
-    request<{ ok: boolean; written: number }>('/api/v1/admin/settings', {
+    request<{ ok: boolean; written: number; searchBackfill?: SearchSubmissionBackfill[] }>('/api/v1/admin/settings', {
       method: 'PATCH', json: { settings },
     }),
   clearSettingOverride: (key: string, locale: string) =>

@@ -31,6 +31,9 @@ const busy = ref(false);
 const generating = ref(false);
 const error = ref('');
 const notice = ref('');
+const searchBackfillWarning = ref('');
+const searchPanelRevision = ref(0);
+const searchEngineNames = { google: 'Google', bing: 'Bing', baidu: 'Baidu' } as const;
 const active = computed(
   () =>
     integrationModules.find((module) => module.id === route.query.module) || integrationModules[0],
@@ -50,6 +53,7 @@ watch(
   () => {
     error.value = '';
     notice.value = '';
+    searchBackfillWarning.value = '';
   },
 );
 function flushLocale() {
@@ -101,9 +105,10 @@ async function save() {
   busy.value = true;
   error.value = '';
   notice.value = '';
+  searchBackfillWarning.value = '';
   const reloadPage = changed.value.some((key) => ['gtag_id', 'adsense_client_id'].includes(key));
   try {
-    await adminApi.patchSettings(
+    const result = await adminApi.patchSettings(
       changed.value.map((key) => ({
         key,
         value:
@@ -113,9 +118,16 @@ async function save() {
         ...(data.value?.specs[key]?.localizable ? { locale: generatorLocale.value } : {}),
       })),
     );
+    const backfill = result.searchBackfill ?? [];
+    const failed = backfill.filter(item => item.queued === null);
+    const queued = backfill.reduce((sum, item) => sum + (item.queued ?? 0), 0);
+    notice.value = queued
+      ? i18n.t('integration.search.queued', { count: i18n.n(queued) })
+      : i18n.t('admin.setting_saved');
+    if (failed.length) searchBackfillWarning.value = i18n.t('integration.search.backfill_failed', { engines: failed.map(item => searchEngineNames[item.engine]).join(', ') });
+    if (active.value.id === 'search') searchPanelRevision.value++;
     await load();
     await site.fetch(true);
-    notice.value = i18n.t('admin.setting_saved');
     if (reloadPage) location.reload();
   } catch (e) {
     error.value = apiErrorMessage(e);
@@ -177,6 +189,9 @@ onMounted(load);
       <Transition name="app-message">
         <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
       </Transition>
+      <Transition name="app-message">
+        <p v-if="searchBackfillWarning" class="alert alert-warning" role="alert">{{ searchBackfillWarning }}</p>
+      </Transition>
       <AppSkeleton v-if="loading && !data" variant="form" :count="4" />
       <template v-else-if="data && status">
         <header class="flex flex-wrap items-center justify-between gap-3">
@@ -195,7 +210,7 @@ onMounted(load);
         <section v-if="active.id === 'pigeon' || active.id === 'votes'" class="panel">
           <router-link :to="active.id === 'pigeon' ? '/admin/pigeon-api' : '/admin/votes'" class="btn">{{ i18n.t(active.id === 'pigeon' ? 'pigeon.title' : 'votes.management') }}</router-link>
         </section>
-        <SearchSubmissionPanel v-if="active.id === 'search'" :key="notice" />
+        <SearchSubmissionPanel v-if="active.id === 'search'" :key="searchPanelRevision" />
         <OfficialResourcePanel v-if="active.id === 'resources'" :key="notice" />
         <TextureSanitizePanel v-if="active.id === 'resources'" :key="`sanitize-${notice}`" />
         <section v-if="active.id === 'oauth'" class="space-y-3">

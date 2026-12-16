@@ -5,7 +5,7 @@ import { beforeAll, beforeEach, afterEach, describe, it, expect, vi } from 'vite
 import { generateKeyPair, exportPKCS8 } from 'jose';
 import { runMigrations, makeAdmin } from './setup.ts';
 
-import { queueTextureSubmission, queueTextureSubmissions, queuePublicSubmissions, processSearchSubmissions, dispatchSearchSubmissions, searchSubmissionStatus, type SearchQueueMessage } from '../src/services/search-submissions.ts';
+import { queueTextureSubmission, queueTextureSubmissions, queuePublicSubmissions, processSearchSubmissions, dispatchSearchSubmissions, resetSearchSubmissions, searchSubmissionStatus, type SearchQueueMessage } from '../src/services/search-submissions.ts';
 import { writeMany } from '../src/services/settings.ts';
 import { makePng } from '../../../packages/minecraft/test/png-builder.ts';
 import { createApp } from '../src/app.ts';
@@ -121,7 +121,8 @@ describe('search submissions', () => {
     await processSearchSubmissions(searchEnv);
     state = await searchSubmissionStatus(searchEnv);
     expect(state.recent[0]).toMatchObject({ status: 'failed', attempts: 5, httpStatus: 429 });
-    await queuePublicSubmissions(searchEnv);
+    expect(await queuePublicSubmissions(searchEnv)).toBe(0);
+    expect(await resetSearchSubmissions(searchEnv, 'baidu')).toBe(1);
     fetchMock.get('https://data.zz.baidu.com').intercept({ path: /\/urls\?/, method: 'POST' }).reply(200, { success: 1, remain: 100 });
     await processSearchSubmissions(searchEnv);
     expect((await searchSubmissionStatus(searchEnv)).recent[0]).toMatchObject({ status: 'submitted', attempts: 1, error: null });
@@ -144,9 +145,9 @@ describe('search submissions', () => {
     await queueTextureSubmission(searchEnv, await texture());
     expect(await queuePublicSubmissions(searchEnv)).toBe(0);
     await configure({ site_url: 'http://localhost:5175', search_bing_enabled: 'true', search_bing_key: indexKey });
-    await queuePublicSubmissions(searchEnv);
+    expect(await queuePublicSubmissions(searchEnv)).toBe(0);
     await processSearchSubmissions(searchEnv);
-    expect((await searchSubmissionStatus(searchEnv)).recent[0]).toMatchObject({ status: 'pending', attempts: 0 });
+    expect(await searchSubmissionStatus(searchEnv)).toMatchObject({ blockedReason: 'invalid_site_url', recent: [] });
   });
 
   it('claims a queued URL only once when processors overlap', async () => {
@@ -162,13 +163,95 @@ describe('search submissions', () => {
     await configure({ search_bing_enabled: 'true', search_bing_key: indexKey });
     const id = await texture();
     await texture('private');
+    const sendBatch = vi.fn();
     const ctx = createExecutionContext();
-    const response = await createApp().fetch(new Request('https://x/api/v1/admin/search-submissions', { method: 'POST', headers: { authorization: `Bearer ${cookie}`, 'sec-fetch-site': 'same-origin' } }), env as Bindings, ctx);
+    const response = await createApp().fetch(new Request('https://x/api/v1/admin/search-submissions', { method: 'POST', headers: { authorization: `Bearer ${cookie}`, 'sec-fetch-site': 'same-origin' } }), { ...env, SEARCH_SUBMISSIONS: { sendBatch } } as unknown as Bindings, ctx);
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({ queued: 1 });
     await waitOnExecutionContext(ctx);
+    expect(sendBatch.mock.calls).toEqual([[[{ body: { engine: 'bing' } }]]]);
     expect((await searchSubmissionStatus(searchEnv)).recent).toEqual([expect.objectContaining({ textureId: id, status: 'pending', attempts: 0 })]);
     expect(await env.DB.prepare("SELECT action FROM audit_log WHERE action = 'admin.search.submit'").first()).toBeTruthy();
+  });
+
+  it('seeds only the newly enabled engine after saving settings and preserves existing jobs on submit-all', async () => {
+    const token = await adminCookie();
+    await configure({ search_baidu_enabled: 'true', search_baidu_token: 'baidu-test-token' });
+    const first = await texture();
+    const second = await texture();
+    const third = await texture();
+    await texture('private');
+    const submitted = await texture();
+    const next = Date.now() + 86_400_000;
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO search_submissions (engine, texture_id, revision, status, attempts, next_at, updated_at) VALUES ('bing', ?, 'keep', 'submitted', 1, 0, 0)").bind(submitted),
+      env.DB.prepare("INSERT INTO search_submissions (engine, texture_id, revision, status, attempts, next_at, updated_at) VALUES ('baidu', ?, 'fail', 'failed', 5, 0, 0)").bind(first),
+      env.DB.prepare("INSERT INTO search_submissions (engine, texture_id, revision, status, attempts, next_at, updated_at) VALUES ('baidu', ?, 'backoff', 'pending', 2, ?, 0)").bind(second, next),
+    ]);
+    const sendBatch = vi.fn();
+    const app = createApp();
+    const bound = { ...env, SEARCH_SUBMISSIONS: { sendBatch } } as unknown as Bindings;
+    const request = async (path: string, method: string, settings?: {key: string; value: string}[]) => {
+      const ctx = createExecutionContext();
+      const res = await app.fetch(new Request(`https://x/api/v1/admin/${path}`, {
+        method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        ...(settings ? { body: JSON.stringify({ settings }) } : {}),
+      }), bound, ctx);
+      await waitOnExecutionContext(ctx);
+      return res;
+    };
+    const settings = [{ key: 'search_bing_key', value: indexKey }, { key: 'search_bing_enabled', value: 'true' }];
+    const saved = await request('settings', 'PATCH', settings);
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ ok: true, searchBackfill: [{ engine: 'bing', queued: 3 }] });
+    expect(sendBatch.mock.calls).toEqual([[[{ body: { engine: 'bing' } }]]]);
+    const savedAgain = await request('settings', 'PATCH', settings);
+    expect(await savedAgain.json()).not.toHaveProperty('searchBackfill');
+    expect(sendBatch).toHaveBeenCalledTimes(1);
+
+    expect(await (await request('search-submissions', 'POST')).json()).toEqual({ queued: 2 });
+    expect(await (await request('search-submissions', 'POST')).json()).toEqual({ queued: 0 });
+    const rows = (await env.DB.prepare('SELECT engine, texture_id, status, revision, attempts, next_at FROM search_submissions').all()).results;
+    expect(rows).toHaveLength(8);
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ engine: 'bing', texture_id: submitted, status: 'submitted', revision: 'keep' }),
+      expect.objectContaining({ engine: 'baidu', texture_id: first, status: 'failed', revision: 'fail', attempts: 5 }),
+      expect.objectContaining({ engine: 'baidu', texture_id: second, status: 'pending', revision: 'backoff', attempts: 2, next_at: next }),
+      expect.objectContaining({ engine: 'baidu', texture_id: third, status: 'pending', attempts: 0 }),
+    ]));
+    sendBatch.mockClear();
+    expect(await (await request('search-submissions/baidu/retry', 'POST')).json()).toEqual({ ok: true, reset: 1 });
+    expect(sendBatch.mock.calls).toEqual([[[{ body: { engine: 'baidu' } }]]]);
+    await configure({ search_baidu_enabled: 'false' });
+    await env.DB.prepare("UPDATE search_submissions SET status = 'failed' WHERE engine = 'baidu' AND texture_id = ?").bind(first).run();
+    expect((await request('search-submissions/baidu/retry', 'POST')).status).toBe(422);
+    expect(await env.DB.prepare("SELECT status FROM search_submissions WHERE engine = 'baidu' AND texture_id = ?").bind(first).first('status')).toBe('failed');
+  });
+
+  it('continues a full provider batch without the next cron and ignores retry backoff', async () => {
+    await configure({ search_bing_enabled: 'true', search_bing_key: indexKey });
+    const ids = await Promise.all(Array.from({ length: 102 }, () => texture()));
+    expect(await queuePublicSubmissions(searchEnv, 'bing')).toBe(102);
+    await env.DB.prepare("UPDATE search_submissions SET next_at = ? WHERE texture_id = ?").bind(Date.now() + 86_400_000, ids[101]).run();
+    const sendBatch = vi.fn();
+    const { WORKLOADS: unused, ...bindings } = env as Bindings;
+    void unused;
+    const bound = { ...bindings, SEARCH_SUBMISSIONS: { sendBatch } } as unknown as Bindings;
+    const ack = vi.fn(), retry = vi.fn();
+    const message = { messages: [{ body: { engine: 'bing' }, ack, retry }] } as unknown as MessageBatch<SearchQueueMessage>;
+    const origin = fetchMock.get('https://www.bing.com');
+    origin.intercept({ path: '/indexnow', method: 'POST' }).reply(200, '');
+    await worker.queue(message, bound);
+    expect(sendBatch.mock.calls).toEqual([[[{ body: { engine: 'bing' } }]]]);
+    origin.intercept({ path: '/indexnow', method: 'POST' }).reply(200, '');
+    await worker.queue(message, bound);
+    expect(sendBatch).toHaveBeenCalledTimes(1);
+    expect(retry).not.toHaveBeenCalled();
+    expect(ack).toHaveBeenCalledTimes(2);
+    expect((await searchSubmissionStatus(searchEnv)).counts).toEqual([
+      { engine: 'bing', status: 'pending', count: 1 },
+      { engine: 'bing', status: 'submitted', count: 101 },
+    ]);
   });
 
   it('creates only missing Bing records, keeps list and summary separate, and retries only failed public records', async () => {

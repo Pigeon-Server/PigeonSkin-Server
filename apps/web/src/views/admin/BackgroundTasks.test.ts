@@ -38,15 +38,15 @@ async function openSearch(role = 'super_admin') {
 afterEach(() => vi.resetAllMocks());
 
 describe('Search submission tasks', () => {
-  it('queues Bing alone from an empty table and shows the actual count or no new jobs', async () => {
+  it.each([['google', 'Google'], ['bing', 'Bing'], ['baidu', 'Baidu']])('queues only %s from an empty table and shows the actual count or no new jobs', async (engine, name) => {
     api.submitPublicTextures.mockResolvedValueOnce({ queued: 5 }).mockResolvedValueOnce({ queued: 0 });
     const view = await openSearch();
-    const queueBing = () => view.findAll('button').find(button => button.text() === 'integration.search.queue_engine Bing')!;
-    await queueBing().trigger('click');
+    const queueEngine = () => view.findAll('button').find(button => button.text() === `integration.search.queue_engine ${name}`)!;
+    await queueEngine().trigger('click');
     await flushPromises();
-    expect(api.submitPublicTextures.mock.calls).toEqual([['bing']]);
+    expect(api.submitPublicTextures.mock.calls).toEqual([[engine]]);
     expect(view.get('[role="status"]').text()).toBe('integration.search.queued 5');
-    await queueBing().trigger('click');
+    await queueEngine().trigger('click');
     await flushPromises();
     expect(view.get('[role="status"]').text()).toBe('integration.search.queue_empty');
     view.unmount();
@@ -56,13 +56,15 @@ describe('Search submission tasks', () => {
     api.retrySearchSubmissions.mockResolvedValue({ reset: 0 });
     const view = await openSearch('admin');
     expect(view.findAll('button').some(button => button.text().includes('queue_engine'))).toBe(false);
-    api.searchSubmissionRecords.mockResolvedValue({ items: [{ engine: 'bing', textureId: 5, status: 'failed', attempts: 5, error: 'http_429' }], totalPages: 1 });
+    api.searchSubmissionRecords.mockResolvedValue({ items: [{ engine: 'bing', textureId: 5, status: 'failed', attempts: 5, error: 'http_429' }, { engine: 'google', textureId: 0, status: 'submitted', attempts: 1, error: null }], totalPages: 1 });
     await view.findAll('button').find(button => button.text() === 'admin.task_retry Bing')!.trigger('click');
     await flushPromises();
     expect(api.retrySearchSubmissions).toHaveBeenCalledWith('bing');
     expect(api.submitPublicTextures).not.toHaveBeenCalled();
     expect(view.get('[role="status"]').text()).toBe('integration.search.retry_empty');
     expect(view.get('[title="http_429"]').text()).toBe('http_429');
+    expect(view.text()).toContain('/sitemap.xml');
+    expect(view.text()).toContain('/skinlib/5');
     view.unmount();
   });
 });

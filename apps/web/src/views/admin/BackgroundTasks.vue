@@ -306,22 +306,24 @@ onMounted(load);
 
       <!-- 搜索提交 -->
       <template v-else-if="tab === 'search'">
+        <p v-if="submissionStatus?.blockedReason === 'invalid_site_url'" class="alert alert-warning" role="alert">{{ i18n.t('integration.search.site_required') }}</p>
+        <p v-else-if="submissionStatus?.blockedReason === 'queue_unavailable'" class="alert alert-warning" role="alert">{{ i18n.t('integration.search.queue_required') }}</p>
         <div class="overflow-x-auto rounded-xl border border-line bg-surface">
           <table class="table">
             <thead>
               <tr>
                 <th>{{ i18n.t('admin.tasks_search_submissions') }}</th>
-                <th>ID</th>
+                <th>{{ i18n.t('integration.search.page') }}</th>
                 <th>{{ i18n.t('admin.task_status_col') }}</th>
                 <th>{{ i18n.t('admin.task_attempts') }}</th>
                 <th>{{ i18n.t('admin.task_last_error') }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(s, i) in submissions" :key="i">
+              <tr v-for="s in submissions" :key="`${s.engine}-${s.textureId}`">
                 <td class="uppercase font-mono text-xs">{{ s.engine }}</td>
-                <td class="text-muted">{{ s.textureId }}</td>
-                <td>{{ statusLabel(s.status === 'submitted' ? 'submitted' : s.status) }}</td>
+                <td class="text-muted">{{ s.textureId ? `/skinlib/${s.textureId}` : '/sitemap.xml' }}</td>
+                <td>{{ i18n.t(`integration.search.${s.status}`) }}</td>
                 <td>{{ s.attempts }}</td>
                 <td class="max-w-64 truncate" :title="s.error ?? undefined">{{ s.error || '—' }}</td>
               </tr>
@@ -335,7 +337,7 @@ onMounted(load);
               {{ i18n.t('integration.search.queue_engine', { engine: ENGINE_NAMES[e] }) }}
             </AppButton>
           </template>
-          <AppButton v-for="e in ENGINES" :key="`retry-${e}`" class="btn-sm" :disabled="submissionBusy" @click="changeSubmissions(e, 'retry')">
+          <AppButton v-for="e in ENGINES" :key="`retry-${e}`" class="btn-sm" :disabled="submissionBusy || !submissionStatus?.root || !submissionStatus.enabled[e]" @click="changeSubmissions(e, 'retry')">
             {{ i18n.t('admin.task_retry') }} {{ ENGINE_NAMES[e] }}
           </AppButton>
         </div>

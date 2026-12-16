@@ -4,7 +4,7 @@ import { type AppEnv } from '../../core/user.ts';
 import { Hono } from 'hono';
 
 import { appendFragment, readSearch } from '../../search/index.ts';
-import { searchConfiguration, searchEngines, searchSubmissionStatus, queuePublicSubmissions, type SearchEngine } from '../../services/search-submissions.ts';
+import { kickSearchSubmissions, searchConfiguration, searchEngines, searchSubmissionStatus, queuePublicSubmissions, type SearchEngine } from '../../services/search-submissions.ts';
 import { createSkinConfigs } from '@pigeon-skin/shared/skin-config';
 import { readPublic } from '../../services/settings.ts';
 
@@ -53,6 +53,7 @@ integrationRoutes.post('/admin/search-submissions', async (c) => {
   if (!root || !(engine ? [engine] : searchEngines).some(id => values[`search_${id}_enabled`] === 'true')) throw fail.invalid();
   const queued = await queuePublicSubmissions(c.env, engine);
   await audit(c.env, { actorId: actor.id, action: 'admin.search.submit', detail: engine ? `${engine}:queued:${queued}` : `queued:${queued}` });
+  c.executionCtx.waitUntil(kickSearchSubmissions(c.env, engine ? [engine] : undefined));
   return c.json({ queued }, 202);
 });
 

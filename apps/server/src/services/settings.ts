@@ -20,6 +20,7 @@ import { importPKCS8 } from 'jose';
 import { readSettingsSnapshot } from '../core/settings-snapshot.ts';
 import { bumpCacheGeneration } from '../core/cache-generation.ts';
 import { bumpSitemap } from './sitemap-publication.ts';
+import { searchEngines, type SearchEngine } from './search-submissions.ts';
 
 export interface SettingsEnv {
   DB: Bindings['DB'];
@@ -403,6 +404,7 @@ export interface SettingWrite {
 export interface WriteContext {
   /** 写 custom_js 需要超管 */
   isSuperAdmin: boolean;
+  onSearchEnabled?: (engines: SearchEngine[]) => void;
 }
 
 /**
@@ -524,6 +526,10 @@ export async function writeMany(
   // 否则"改了设置但没生效"会持续到 TTL 到期
   invalidateSettingsCache();
   await bumpSitemap(env);
+  ctx.onSearchEnabled?.(searchEngines.filter(engine => {
+    const key = `search_${engine}_enabled`;
+    return current[key] !== 'true' && prospective[key] === 'true';
+  }));
   return rows.length;
 }
 
