@@ -1082,7 +1082,7 @@ export const adminApi = {
     const p = new URLSearchParams();
     if (q.keyword) p.set('q', q.keyword);
     if (q.page) p.set('page', String(q.page));
-    return request<Paged<{ id: number; name: string; ownerId: number; ownerName: string | null; skinTextureId: number | null; capeTextureId: number | null; skinHash: string | null; capeHash: string | null; skinModel: string | null; updatedAt: number }>>(`/api/v1/admin/players?${p}`);
+    return request<Paged<{ id: number; name: string; ownerId: number; ownerName: string | null; skinTextureId: number | null; capeTextureId: number | null; skinHash: string | null; capeHash: string | null; skinModel: 'default' | 'slim' | null; skinVisibility: 'public' | 'private' | null; capeVisibility: 'public' | 'private' | null; updatedAt: number }>>(`/api/v1/admin/players?${p}`);
   },
 
   patchPlayer: (id: number, body: { name?: string; ownerId?: number; skin?: number | null; cape?: number | null }) =>

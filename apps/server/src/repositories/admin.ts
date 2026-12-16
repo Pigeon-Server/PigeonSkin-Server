@@ -334,14 +334,16 @@ export async function listAdminPlayers(
       id: players.id,
       name: players.name,
       userId: players.userId,
-      ownerId: players.userId,
+      ownerId: sql<number>`${players.userId}`.as('owner_id'),
       skinTextureId: players.skinTextureId,
       capeTextureId: players.capeTextureId,
       ownerName: users.nickname,
       updatedAt: players.updatedAt,
-      skinHash: sql<string | null>`(SELECT hash FROM textures WHERE id = ${players.skinTextureId})`,
-      capeHash: sql<string | null>`(SELECT hash FROM textures WHERE id = ${players.capeTextureId})`,
-      skinModel: sql<string | null>`(SELECT model FROM textures WHERE id = ${players.skinTextureId})`,
+      skinHash: sql<string | null>`(SELECT hash FROM textures WHERE id = ${players.skinTextureId})`.as('skin_hash'),
+      capeHash: sql<string | null>`(SELECT hash FROM textures WHERE id = ${players.capeTextureId})`.as('cape_hash'),
+      skinModel: sql<'default' | 'slim' | null>`(SELECT model FROM textures WHERE id = ${players.skinTextureId})`.as('skin_model'),
+      skinVisibility: sql<'public' | 'private' | null>`(SELECT visibility FROM textures WHERE id = ${players.skinTextureId})`.as('skin_visibility'),
+      capeVisibility: sql<'public' | 'private' | null>`(SELECT visibility FROM textures WHERE id = ${players.capeTextureId})`.as('cape_visibility'),
     })
     .from(players)
     .leftJoin(users, eq(users.id, players.userId))
