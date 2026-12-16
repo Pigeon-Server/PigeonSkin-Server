@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Live2DDisplay } from '@pigeon-skin/shared/live2d';
 import Live2DWidget from '@/components/live2d/Live2DWidget.vue';
 import Live2DCanvas from '@/components/live2d/Live2DCanvas.vue';
+import { ApiError } from '@/api';
 
 const { fetchDisplay } = vi.hoisted(() => ({ fetchDisplay: vi.fn<() => Promise<Live2DDisplay>>() }));
-vi.mock('@/api', () => ({ live2dApi: { display: fetchDisplay } }));
+vi.mock('@/api', async importOriginal => ({ ...await importOriginal<typeof import('@/api')>(), live2dApi: { display: fetchDisplay } }));
 vi.mock('@/stores/i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@/stores/session', () => ({ useSessionStore: () => ({ isAdmin: { value: false } }) }));
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -39,6 +40,30 @@ function renderWidget() {
 }
 
 describe('Live2DWidget display polling', () => {
+  it('keeps the loaded canvas mounted on a transient settings failure', async () => {
+    const widget = renderWidget();
+    await flushPromises();
+    const canvas = widget.getComponent(Live2DCanvas).vm;
+    const error = new Error('network unavailable');
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchDisplay.mockRejectedValueOnce(error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(widget.getComponent(Live2DCanvas).vm).toBe(canvas);
+    expect(widget.get('.live2d-widget').classes()).toContain('is-ready');
+    expect(report).toHaveBeenCalledWith('Live2D display settings failed to load', error);
+  });
+
+  it('removes the canvas when settings access is denied', async () => {
+    const widget = renderWidget();
+    await flushPromises();
+    expect(widget.find('.live2d-widget').exists()).toBe(true);
+    const error = new ApiError(403, { error: 'access_denied' });
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchDisplay.mockRejectedValueOnce(error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(widget.find('.live2d-widget').exists()).toBe(false);
+    expect(report).toHaveBeenCalledWith('Live2D display settings failed to load', error);
+  });
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));

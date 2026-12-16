@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { Live2DDisplay } from '@pigeon-skin/shared/live2d';
-import { live2dApi } from '@/api';
+import { ApiError, live2dApi } from '@/api';
 import { useI18n } from '@/stores/i18n';
 import Live2DCanvas from './Live2DCanvas.vue';
 import Live2DToolbar from './Live2DToolbar.vue';
@@ -123,7 +123,9 @@ async function refresh() {
     const result = await live2dApi.display();
     if (active) {
       clearHiddenRetry();
-      if (display.value?.modelId !== result.modelId || display.value.enabled !== result.enabled) { failedModel.value = ''; ready.value = false; }
+      if (display.value?.modelId !== result.modelId || display.value.enabled !== result.enabled ||
+          display.value.model?.id !== result.model?.id || display.value.model?.url !== result.model?.url ||
+          display.value.model?.version !== result.model?.version) { failedModel.value = ''; ready.value = false; }
       display.value = result;
       // 功能关闭后停止 60s 空转轮询。唤醒路径：保存设置的那个窗口由
       // live2d-updated 事件立即唤醒；其它窗口在切回前台（visibilitychange）
@@ -132,8 +134,10 @@ async function refresh() {
     }
   } catch (error) {
     if (active) {
-      if (!hidden.value) display.value = null;
-      else if (!display.value && !hiddenRetryUsed) {
+      const definitive = error instanceof ApiError && error.status >= 400 && error.status < 500 &&
+        error.status !== 408 && error.status !== 429;
+      if (definitive) { display.value = null; ready.value = false; }
+      else if (hidden.value && !display.value && !hiddenRetryUsed) {
         hiddenRetryUsed = true;
         hiddenRetry = window.setTimeout(() => {
           hiddenRetry = undefined;

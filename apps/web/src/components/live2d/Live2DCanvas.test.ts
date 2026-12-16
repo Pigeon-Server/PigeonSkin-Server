@@ -59,6 +59,21 @@ function renderCanvas(options: { showLoading?: boolean; allowTransform?: boolean
 }
 
 describe('Live2DCanvas readiness', () => {
+  it('keeps the renderer for equivalent model objects and rebuilds on a new URL', async () => {
+    const wrapper = renderCanvas();
+    await flushPromises();
+    expect(fixture.modelFrom).toHaveBeenCalledTimes(1);
+    await wrapper.setProps({ model: { ...model, name: 'Updated title' } });
+    await flushPromises();
+    expect(fixture.modelFrom).toHaveBeenCalledTimes(1);
+    expect(fixture.destroy).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(Response.json({ textures: ['test.png'] }));
+    fetchMock.mockResolvedValueOnce(new Response('test-png'));
+    await wrapper.setProps({ model: { ...model, url: '/live2d/new.json' } });
+    await flushPromises();
+    expect(fixture.modelFrom).toHaveBeenCalledTimes(2);
+    expect(fixture.destroy).toHaveBeenCalledTimes(1);
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal('fetch', fetchMock.mockReset());
