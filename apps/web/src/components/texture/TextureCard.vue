@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { previewUrl, type TextureSummary } from '@/api';
-import TextureMediaImage from '@/components/texture/TextureMediaImage.vue';
+import type { TextureSummary } from '@/api';
+import TextureCardPreview from '@/components/texture/TextureCardPreview.vue';
 import { useI18n } from '@/stores/i18n';
 
 defineProps<{
@@ -20,15 +20,7 @@ const i18n = useI18n();
 <template>
   <article class="texture-card">
     <router-link :to="`/skinlib/${texture.id}`" class="preview" :aria-label="texture.name">
-      <TextureMediaImage
-        class="texture-preview-image"
-        :path="previewUrl(texture.hash, texture)"
-        :alt="texture.name"
-        :private-texture="texture.visibility === 'private'"
-        lazy
-      />
-      <span class="texture-preview-loading" aria-hidden="true" />
-      <AppIcon name="broken_image" class="texture-preview-unavailable" />
+      <TextureCardPreview :texture="texture" :alt="texture.name" />
       <span class="absolute left-2.5 top-2.5 badge !bg-surface/90 shadow-sm">
         {{ i18n.t(texture.kind === 'cape' ? 'general.cape' : texture.model === 'slim' ? 'skinlib.model_slim' : 'skinlib.model_classic') }}
       </span>
@@ -76,40 +68,3 @@ const i18n = useI18n();
     </div>
   </article>
 </template>
-
-<style scoped>
-.texture-preview-image:not([data-media-state='ready']) {
-  visibility: hidden;
-}
-
-.texture-preview-loading,
-.texture-preview-unavailable {
-  display: none;
-  position: absolute;
-  pointer-events: none;
-  color: var(--v0-muted);
-}
-
-.texture-preview-image[data-media-state='loading'] ~ .texture-preview-loading,
-.texture-preview-image[data-media-state='error'] ~ .texture-preview-unavailable {
-  display: block;
-}
-
-.texture-preview-loading {
-  width: 1.5rem;
-  height: 1.5rem;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .texture-preview-loading {
-    animation: texture-preview-spin 0.9s linear infinite;
-  }
-}
-
-@keyframes texture-preview-spin {
-  to { transform: rotate(1turn); }
-}
-</style>

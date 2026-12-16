@@ -641,11 +641,11 @@ onBeforeUnmount(() => {
       </Transition>
 
       <!-- 材质列表网格 -->
-      <TransitionGroup v-if="items.length" tag="div" name="skinlib-card" type="animation" class="texture-grid" appear>
+      <TransitionGroup v-if="items.length" tag="div" name="texture-grid-card" type="animation" class="texture-grid" appear>
         <TextureCard
           v-for="(item, index) in items"
           :key="item.id"
-          :style="{ '--skinlib-card-delay': `${(index % perPage) * 72}ms` }"
+          :style="{ '--texture-card-index': index % perPage }"
           :texture="item"
           :collected="closet.has(item.id)"
           :busy="busyId === item.id"
@@ -708,28 +708,6 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .skinlib-card-enter-active {
-    animation: skinlib-card-in 240ms cubic-bezier(0.2, 0.7, 0.3, 1) var(--skinlib-card-delay, 0ms) both;
-  }
-
-  @keyframes skinlib-card-in {
-    from {
-      opacity: 0;
-      translate: 0 10px;
-    }
-    to {
-      opacity: 1;
-      translate: none;
-    }
-  }
-
-  .skinlib-card-enter-active:focus-within {
-    animation: none;
-  }
-
 }
 
 @media (prefers-reduced-motion: reduce) {

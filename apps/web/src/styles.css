@@ -1039,6 +1039,16 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .texture-grid-card-enter-active {
+      animation: texture-grid-card-in 240ms cubic-bezier(0.2, 0.7, 0.3, 1) calc(var(--texture-card-index, 0) * 72ms) both;
+    }
+    .texture-grid-card-enter-active:focus-within { animation: none; }
+    @keyframes texture-grid-card-in {
+      from { opacity: 0; translate: 0 10px; }
+      to { opacity: 1; translate: none; }
+    }
+  }
   @media (min-width: 768px) {
     .texture-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }

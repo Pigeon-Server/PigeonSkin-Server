@@ -3,13 +3,14 @@ import { onMounted, onBeforeUnmount, ref, computed, watch, nextTick } from 'vue'
 import { closetApi, meApi, textureUrl, type ClosetEntry } from '@/api';
 import { useI18n } from '@/stores/i18n';
 import { confirmAction } from '@/stores/dialog';
-import SkinPreview from '@/components/texture/SkinPreview.vue';
+import TextureCardPreview from '@/components/texture/TextureCardPreview.vue';
 import ApplyTextureDialog from '@/components/texture/ApplyTextureDialog.vue';
 import TexturePreviewer from '@/components/texture/TexturePreviewer.vue';
 import { apiErrorMessage } from '@/lib/api-error';
 import { useTextureMediaSource } from '@/lib/texture-media-source';
 import SearchExpressionField from '@/components/search/SearchExpressionField.vue';
 const i18n = useI18n();
+const perPage = 24;
 const items = ref<ClosetEntry[]>([]);
 const keyword = ref('');
 const kind = ref<'' | 'skin' | 'cape'>('');
@@ -38,7 +39,6 @@ const selectedCapeSource = selectedTextureSource(selectedCape);
 const hasSelection = computed(() => !!selectedSkin.value || !!selectedCape.value);
 const hasFilter = computed(() => keyword.value.trim() !== '' || kind.value !== '');
 const applyOpen = ref(false);
-const visible = computed(() => items.value);
 function select(entry: ClosetEntry) {
   notice.value = '';
   const selection = entry.kind === 'skin' ? selectedSkin : selectedCape;
@@ -74,7 +74,7 @@ async function load(reset = true, silent = false) {
         keyword: keyword.value || undefined,
         category: kind.value || undefined,
         page: page.value,
-        perPage: 24,
+        perPage,
       });
     if (id !== generation) return;
     items.value = reset ? result.items : [...items.value, ...result.items];
@@ -154,27 +154,18 @@ onBeforeUnmount(() => { observer?.disconnect(); window.clearTimeout(searchTimer)
     <div
       v-else-if="items.length || hasSelection"
       class="relative grid items-start gap-4"
-      :class="[
-        hasSelection ? 'lg:grid-cols-[minmax(0,1fr)_320px]' : '',
-        refreshing ? 'resource-gallery-refreshing' : '',
-      ]"
-      :aria-busy="refreshing"
+      :class="hasSelection ? 'lg:grid-cols-[minmax(0,1fr)_320px]' : ''"
+      :aria-busy="refreshing || loadingMore"
     >
       <!-- 搜索/筛选/操作后的轻量刷新提示：覆盖在原有结果上，不打断网格 -->
       <div v-if="refreshing" class="resource-refresh-status" role="status">
-        <AppIcon name="sync" class="animate-spin !text-sm" />
+        <AppIcon name="sync" class="motion-safe:animate-spin !text-sm" />
         <span>{{ i18n.t('common.loading') }}</span>
       </div>
-      <div v-if="items.length" class="texture-grid">
-        <article v-for="e in visible" :key="e.textureId" class="texture-card" :class="isSelected(e) ? '!border-brand-500 ring-1 ring-brand-500' : ''">
+      <TransitionGroup v-if="items.length" tag="div" name="texture-grid-card" type="animation" class="texture-grid" appear>
+        <article v-for="(e, index) in items" :key="e.textureId" class="texture-card" :style="{ '--texture-card-index': index % perPage }" :class="isSelected(e) ? '!border-brand-500 ring-1 ring-brand-500' : ''">
           <AppButton class="preview !w-full !rounded-none !border-0 !p-0" :aria-pressed="isSelected(e)" :aria-label="i18n.t('skinlib.preview_named', { name: e.itemName || e.textureName })" @click="select(e)">
-            <SkinPreview
-              :skin-url="textureUrl(e.hash)"
-              :private-texture="e.visibility === 'private'"
-              :slim="e.model === 'slim'"
-              :cape="e.kind === 'cape'"
-              :alt="e.textureName"
-            />
+            <TextureCardPreview :texture="e" :alt="e.textureName" />
           </AppButton>
           <div class="meta">
             <router-link :to="`/skinlib/${e.textureId}`"><h2>{{ e.itemName || e.textureName }}</h2></router-link>
@@ -205,7 +196,7 @@ onBeforeUnmount(() => { observer?.disconnect(); window.clearTimeout(searchTimer)
             </div>
           </div>
         </article>
-      </div>
+      </TransitionGroup>
       <EmptyState v-else :title="i18n.t('general.noResult')" icon="checkroom" />
       <section v-if="hasSelection" class="panel !p-0 min-w-0 overflow-hidden lg:sticky lg:top-4">
         <TexturePreviewer :skin-url="selectedSkinSource" :cape-url="selectedCapeSource" :slim="selectedSkin?.model === 'slim'" :height="300" />
