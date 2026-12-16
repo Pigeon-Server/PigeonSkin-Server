@@ -433,7 +433,7 @@ export interface SearchSubmissionRecord {
   status: string;
   httpStatus: number | null;
   attempts: number;
-  lastError: string;
+  error: string | null;
   updatedAt: number;
 }
 
@@ -907,9 +907,15 @@ export interface AuditLogItem {
   createdAt: number;
 }
 
+export type SearchSubmissionEngine = 'google' | 'bing' | 'baidu';
+export type SearchSubmissionBackfill =
+  | { engine: SearchSubmissionEngine; queued: number }
+  | { engine: SearchSubmissionEngine; queued: null; reason: 'backfill_failed' | 'invalid_site_url' };
+
 export interface SearchSubmissionStatus {
   root: string;
   queueConfigured: boolean;
+  blockedReason?: 'invalid_site_url' | 'queue_unavailable' | null;
   sitemapUrl: string;
   enabled: Record<string, boolean>;
   counts: Array<{ engine: string; status: string; count: number }>;
@@ -926,8 +932,8 @@ export interface AdminSessionRow {
 
 export const adminApi = {
   integrations: () => request<IntegrationStatus>('/api/v1/admin/integrations'),
-  searchSubmissions: () => request<SearchSubmissionStatus>('/api/v1/admin/search-submissions'),
-  submitPublicTextures: () => request<{ queued: number }>('/api/v1/admin/search-submissions', { method: 'POST' }),
+  searchSubmissions: () => request<SearchSubmissionStatus>('/api/v1/admin/search-submissions/summary'),
+  submitPublicTextures: (engine?: SearchSubmissionEngine) => request<{ queued: number }>(`/api/v1/admin/search-submissions${engine ? `?engine=${engine}` : ''}`, { method: 'POST' }),
   yggLogs: (query: { action?: string | undefined; q?: string | undefined; page?: number | undefined } = {}) => request<Paged<YggLogItem>>(`/api/v1/admin/yggdrasil/logs?${new URLSearchParams({ ...(query.action ? { action: query.action } : {}), ...(query.q ? { q: query.q } : {}), page: String(query.page || 1) })}`),
   status: () => request<{ version: string; environment: string; database: boolean; storage: boolean; latencyMs: number }>('/api/v1/admin/status'),
   update: () => request<{ current: string; latest: { version: string; notes: string; url: string } | null; deployConfigured: boolean }>('/api/v1/admin/update'),
@@ -1134,7 +1140,7 @@ export const adminApi = {
     }>(`/api/v1/admin/settings?locale=${locale}`),
 
   patchSettings: (settings: Array<{ key: string; value: unknown; locale?: string }>) =>
-    request<{ ok: boolean; written: number }>('/api/v1/admin/settings', {
+    request<{ ok: boolean; written: number; searchBackfill?: SearchSubmissionBackfill[] }>('/api/v1/admin/settings', {
       method: 'PATCH', json: { settings },
     }),
   clearSettingOverride: (key: string, locale: string) =>

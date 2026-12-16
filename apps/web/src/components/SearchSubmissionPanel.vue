@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { adminApi, type SearchSubmissionStatus } from '@/api';
+import { adminApi, type SearchSubmissionEngine, type SearchSubmissionStatus } from '@/api';
 import { apiErrorMessage } from '@/lib/api-error';
 import { useI18n } from '@/stores/i18n';
 import { useSessionStore } from '@/stores/session';
@@ -16,19 +16,22 @@ const engines = [
   { id: 'bing', name: 'Bing', url: 'https://www.bing.com/webmasters' },
   { id: 'baidu', name: 'Baidu', url: 'https://ziyuan.baidu.com/linksubmit/index' },
   { id: 'sogou', name: 'Sogou', url: 'https://zhanzhang.sogou.com/' },
-];
+] as const;
 async function load() {
   error.value = '';
   try { state.value = await adminApi.searchSubmissions(); }
   catch (e) { error.value = apiErrorMessage(e); }
 }
-async function submit() {
+async function submit(engine?: SearchSubmissionEngine | 'sogou') {
+  if (busy.value || engine === 'sogou') return;
   busy.value = true;
   error.value = '';
   notice.value = '';
   try {
-    const result = await adminApi.submitPublicTextures();
-    notice.value = i18n.t('integration.search.queued', { count: i18n.n(result.queued) });
+    const { queued } = await adminApi.submitPublicTextures(engine);
+    notice.value = queued
+      ? i18n.t('integration.search.queued', { count: i18n.n(queued) })
+      : i18n.t('integration.search.queue_empty');
     await load();
   } catch (e) { error.value = apiErrorMessage(e); }
   finally { busy.value = false; }
@@ -44,7 +47,7 @@ onMounted(load);
       <h3 class="font-semibold">{{ i18n.t('integration.search.title') }}</h3>
       <div class="flex flex-wrap gap-2">
         <AppButton :disabled="busy" @click="load">{{ i18n.t('common.refresh') }}</AppButton>
-        <AppButton v-if="session.user.value?.role === 'super_admin'" :loading="busy" :disabled="!state?.root || !Object.values(state?.enabled || {}).some(Boolean)" @click="submit">{{ i18n.t('integration.search.submit_all') }}</AppButton>
+        <AppButton v-if="session.user.value?.role === 'super_admin'" :loading="busy" :disabled="!state?.root || !Object.values(state?.enabled || {}).some(Boolean)" @click="submit()">{{ i18n.t('integration.search.submit_all') }}</AppButton>
       </div>
     </div>
     <p class="text-sm text-muted">{{ i18n.t('integration.search.help') }}</p>
@@ -57,12 +60,20 @@ onMounted(load);
     <template v-if="state">
       <CopyField v-if="state.sitemapUrl" :label="i18n.t('integration.search.sitemap')" :value="state.sitemapUrl" />
       <p v-else class="alert alert-warning">{{ i18n.t('integration.search.site_required') }}</p>
-      <p v-if="!state.queueConfigured" class="alert alert-warning">{{ i18n.t('integration.search.queue_required') }}</p>
+      <p v-if="state.blockedReason === 'queue_unavailable'" class="alert alert-warning">{{ i18n.t('integration.search.queue_required') }}</p>
       <div class="grid gap-3 sm:grid-cols-2">
         <article v-for="engine in engines" :key="engine.id" class="rounded-lg border border-line p-4 space-y-2">
           <div class="flex justify-between gap-2"><strong>{{ engine.name }}</strong><span class="text-xs text-muted">{{ i18n.t(engine.id === 'sogou' ? 'integration.search.manual' : state.enabled[engine.id] ? 'common.enabled' : 'common.disabled') }}</span></div>
           <p class="text-sm text-muted">{{ i18n.t(`integration.search.${engine.id}_help`) }}</p>
           <p v-if="engine.id !== 'sogou'" class="text-xs text-muted">{{ i18n.t('integration.search.counts', { pending: i18n.n(count(engine.id, 'pending')), submitted: i18n.n(count(engine.id, 'submitted')), failed: i18n.n(count(engine.id, 'failed')) }) }}</p>
+          <AppButton
+            v-if="session.user.value?.role === 'super_admin' && engine.id !== 'sogou' && state.root && state.enabled[engine.id]"
+            class="btn-sm"
+            :disabled="busy"
+            @click="submit(engine.id)"
+          >
+            {{ i18n.t('integration.search.queue_engine', { engine: engine.name }) }}
+          </AppButton>
           <a :href="engine.url" target="_blank" rel="noopener noreferrer" class="text-sm text-brand-600 dark:text-brand-300 inline-flex items-center gap-0.5">{{ i18n.t('integration.search.webmaster') }}<AppIcon name="north_east" class="!text-xs" /></a>
         </article>
       </div>

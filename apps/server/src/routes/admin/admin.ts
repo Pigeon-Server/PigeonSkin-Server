@@ -4,7 +4,7 @@
 import { AppError, currentAdmin, currentUser, fail, paginate, readJson, readJsonOptional, readPagination, readQuery } from '../../core/framework.ts';
 import { getSetting, getSettingBool, getSettingInt } from '../../core/settings-reader.ts';
 import { type AppEnv } from '../../core/user.ts';
-import { readD1Budget } from '../../core/usage-budget.ts';
+import { noteD1Failure, readD1Budget } from '../../core/usage-budget.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -38,7 +38,7 @@ import * as aiJobsSvc from '../../services/ai-jobs.ts';
 import { listTaskRuns } from '../../services/task-runs.ts';
 import { readWorkersAiQuota, resetWorkersAiQuota } from '../../services/ai-quota.ts';
 import { AI_JOB_DEFINITIONS, defaultModelFor, effectiveDriverKind, fetchAvailableModels, testAiConnection } from '../../services/ai-gateway.ts';
-import { resetSearchSubmissions, searchEngines } from '../../services/search-submissions.ts';
+import { kickSearchSubmissions, queuePublicSubmissions, resetSearchSubmissions, searchConfiguration, searchEngines, type SearchEngine } from '../../services/search-submissions.ts';
 import {
   createDb, searchSubmissions, textures as texturesTable,
 } from '@pigeon-skin/db';
@@ -390,14 +390,29 @@ adminRoutes.get('/settings', async (c) => {
 adminRoutes.patch('/settings', async (c) => {
   const actor = currentAdmin(c);
   const body = await readJson(c, adminSettingsInputSchema);
+  let enabledEngines: SearchEngine[] = [];
   const written = await settingsSvc.writeMany(c.env, body.settings, {
     isSuperAdmin: actor.role === 'super_admin',
+    onSearchEnabled: engines => { enabledEngines = engines; },
   });
   await audit(c.env, {
     actorId: actor.id, action: 'admin.settings.update',
     detail: `keys:${body.settings.map((s) => s.key).join(',')}`,
   });
-  return c.json({ ok: true, written });
+  if (!enabledEngines.length) return c.json({ ok: true, written });
+  const searchBackfill = await Promise.all(enabledEngines.map(async engine => {
+    try {
+      if (!(await searchConfiguration(c.env)).root) return { engine, queued: null, reason: 'invalid_site_url' as const };
+      return { engine, queued: await queuePublicSubmissions(c.env, engine) };
+    } catch (error) {
+      await noteD1Failure(c.env, error);
+      console.error('search submissions backfill failed', engine);
+      return { engine, queued: null, reason: 'backfill_failed' as const };
+    }
+  }));
+  const ready = searchBackfill.filter(result => result.queued !== null).map(result => result.engine);
+  if (ready.length) c.executionCtx.waitUntil(kickSearchSubmissions(c.env, ready));
+  return c.json({ ok: true, written, searchBackfill });
 });
 
 /** 发测试邮件验证发信配置；凭据与 mail_from 一样仅超管可见，端点同样限超管 */
@@ -559,8 +574,11 @@ adminRoutes.post('/search-submissions/:engine/retry', async (c) => {
   const actor = currentAdmin(c);
   const engine = c.req.param('engine') as typeof searchEngines[number];
   if (!searchEngines.includes(engine)) throw fail.invalid();
+  const { root, values } = await searchConfiguration(c.env);
+  if (!root || values[`search_${engine}_enabled`] !== 'true') throw fail.invalid();
   const n = await resetSearchSubmissions(c.env, engine);
   await audit(c.env, { actorId: actor.id, action: 'admin.search_submissions.retry', detail: `${engine}:${n}` });
+  if (n) c.executionCtx.waitUntil(kickSearchSubmissions(c.env, [engine]));
   return c.json({ ok: true, reset: n });
 });
 
