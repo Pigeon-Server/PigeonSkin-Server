@@ -55,6 +55,17 @@ describe('公开缓存与配置', () => {
     expect((await listAdminTextures(database, { official: true }, page)).total).toBe(0);
   });
 
+  it('后台角色列表独立返回皮肤和披风的可见性', async () => {
+    await db.prepare("INSERT INTO users(id,email,password_hash,created_at,updated_at) VALUES(1,'local@example.invalid','local',0,0)").run();
+    await db.prepare("INSERT INTO textures(id,hash,kind,model,name,uploader_id,size_bytes,width,height,visibility,created_at,updated_at) VALUES(1,?,'skin','slim','Private skin',1,1,64,64,'private',0,0),(2,?,'cape',NULL,'Public cape',1,1,64,32,'public',0,0),(3,?,'cape',NULL,'Private cape',1,1,64,32,'private',0,0)").bind('a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)).run();
+    await db.prepare("INSERT INTO players(user_id,name,skin_texture_id,cape_texture_id,created_at,updated_at) VALUES(1,'PlayerOne',1,2,0,0),(1,'PlayerTwo',NULL,3,0,0)").run();
+    const { items } = await listAdminPlayers(createDb(env.DB), {}, { perPage: 20, offset: 0 });
+    expect(items).toMatchObject([
+      { name: 'PlayerOne', skinVisibility: 'private', skinModel: 'slim', capeVisibility: 'public' },
+      { name: 'PlayerTwo', skinVisibility: null, skinHash: null, capeVisibility: 'private' },
+    ]);
+  });
+
   it('外层发布不能复用旧版本内层缓存', async () => {
     let content = 'old';
     const inner = () => readPublicCache(env, 'manual:inner', ['manual'], async () => content);

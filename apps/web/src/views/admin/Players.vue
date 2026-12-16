@@ -5,20 +5,10 @@ import { adminApi, previewUrl } from '@/api';
 import { useI18n } from '@/stores/i18n';
 import { apiErrorMessage } from '@/lib/api-error';
 import SearchExpressionField from '@/components/search/SearchExpressionField.vue';
+import TextureMediaImage from '@/components/texture/TextureMediaImage.vue';
 
 const i18n = useI18n();
-interface Row {
-  id: number;
-  name: string;
-  ownerId: number;
-  ownerName: string | null;
-  skinTextureId: number | null;
-  capeTextureId: number | null;
-  skinHash: string | null;
-  capeHash: string | null;
-  skinModel: string | null;
-  updatedAt: number;
-}
+type Row = Awaited<ReturnType<typeof adminApi.players>>['items'][number];
 const items = ref<Row[]>([]);
 const page = ref(1);
 const totalPages = ref(1);
@@ -127,11 +117,12 @@ onMounted(load);
                 class="inline-block"
                 :title="`${p.name} - ${i18n.t('general.skin')}`"
               >
-                <img
-                  :src="previewUrl(p.skinHash, { kind: 'skin', model: p.skinModel as 'default' | 'slim' | null })"
+                <TextureMediaImage
+                  :path="previewUrl(p.skinHash, { kind: 'skin', model: p.skinModel })"
+                  :private-texture="p.skinVisibility !== 'public'"
                   :alt="`${p.name} - ${i18n.t('general.skin')}`"
-                  class="h-16 w-auto"
-                  loading="lazy"
+                  class="player-thumbnail h-16 w-auto"
+                  lazy
                 />
               </a>
               <span v-else class="text-muted">{{ i18n.t('common.none') }}</span>
@@ -144,11 +135,12 @@ onMounted(load);
                 class="inline-block"
                 :title="`${p.name} - ${i18n.t('general.cape')}`"
               >
-                <img
-                  :src="previewUrl(p.capeHash, { kind: 'cape' })"
+                <TextureMediaImage
+                  :path="previewUrl(p.capeHash, { kind: 'cape' })"
+                  :private-texture="p.capeVisibility !== 'public'"
                   :alt="`${p.name} - ${i18n.t('general.cape')}`"
-                  class="h-16 w-auto"
-                  loading="lazy"
+                  class="player-thumbnail h-16 w-auto"
+                  lazy
                 />
               </a>
               <span v-else class="text-muted">{{ i18n.t('common.none') }}</span>
@@ -207,3 +199,9 @@ onMounted(load);
     </AppForm>
   </AppDialog>
 </template>
+
+<style scoped>
+.player-thumbnail:not([data-media-state='ready']) {
+  visibility: hidden;
+}
+</style>
