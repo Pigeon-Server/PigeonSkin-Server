@@ -171,6 +171,50 @@ describe('search submissions', () => {
     expect(await env.DB.prepare("SELECT action FROM audit_log WHERE action = 'admin.search.submit'").first()).toBeTruthy();
   });
 
+  it('creates only missing Bing records, keeps list and summary separate, and retries only failed public records', async () => {
+    const token = await adminCookie();
+    const admin = await adminCookie('admin');
+    await configure({ search_google_enabled: 'true', search_bing_enabled: 'true', search_baidu_enabled: 'true' });
+    const urls = 'https://x/api/v1/admin/search-submissions';
+    const headers = { authorization: `Bearer ${token}`, 'sec-fetch-site': 'same-origin' };
+    const from = (suffix: string, method = 'GET') => SELF.fetch(urls + suffix, { method, headers });
+    expect((await SELF.fetch(urls + '/summary')).status).toBe(401);
+    expect((await SELF.fetch(urls + '?engine=bing', { method: 'POST', headers: { ...headers, authorization: `Bearer ${admin}` } })).status).toBe(403);
+    expect((await from('?engine=unknown', 'POST')).status).toBe(422);
+    expect(await (await from('/bing/retry', 'POST')).json()).toEqual({ ok: true, reset: 0 });
+    const eligible = await texture();
+    const submitted = await texture();
+    const privateId = await texture('private');
+    const now = Date.now();
+    await env.DB.prepare("INSERT INTO search_submissions (engine, texture_id, status, revision, next_at, updated_at) VALUES ('bing', ?, 'submitted', 'keep', ?, ?)").bind(submitted, now, now).run();
+
+    const response = await from('?engine=bing', 'POST');
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ queued: 1 });
+    expect(await (await from('?engine=bing', 'POST')).json()).toEqual({ queued: 0 });
+    expect(await (await from('/bing/retry', 'POST')).json()).toEqual({ ok: true, reset: 0 });
+
+    const records = await (await from('?page=1')).json<{ total: number; items: unknown[] }>();
+    expect(records).toMatchObject({
+      total: 2,
+      items: expect.arrayContaining([
+        expect.objectContaining({ engine: 'bing', textureId: eligible, status: 'pending' }),
+        expect.objectContaining({ engine: 'bing', textureId: submitted, status: 'submitted', revision: 'keep' }),
+      ]),
+    });
+    const summary = await (await from('/summary')).json();
+    expect(summary).toMatchObject({ root, enabled: { google: true, bing: true, baidu: true }, counts: expect.arrayContaining([{ engine: 'bing', status: 'submitted', count: 1 }]) });
+    expect(summary).not.toHaveProperty('items');
+
+    await env.DB.batch([
+      env.DB.prepare("UPDATE search_submissions SET status = 'failed', error = 'http_429', attempts = 5 WHERE engine = 'bing' AND texture_id = ?").bind(eligible),
+      env.DB.prepare("INSERT INTO search_submissions (engine, texture_id, status, revision, next_at, updated_at) VALUES ('bing', ?, 'failed', 'private', ?, ?)").bind(privateId, now, now),
+    ]);
+    expect(await (await from('?page=1')).json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ textureId: eligible, error: 'http_429' })]) });
+    expect(await (await from('/bing/retry', 'POST')).json()).toEqual({ ok: true, reset: 1 });
+    expect(await env.DB.prepare("SELECT status FROM search_submissions WHERE engine = 'bing' AND texture_id = ?").bind(privateId).first('status')).toBe('failed');
+  });
+
   it('dispatches engine-level queue messages and submits only from the queue consumer', async () => {
     await configure({ search_bing_enabled: 'true', search_bing_key: indexKey });
     await queueTextureSubmission(searchEnv, await texture());

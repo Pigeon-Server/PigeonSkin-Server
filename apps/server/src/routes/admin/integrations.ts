@@ -4,7 +4,7 @@ import { type AppEnv } from '../../core/user.ts';
 import { Hono } from 'hono';
 
 import { appendFragment, readSearch } from '../../search/index.ts';
-import { searchConfiguration, searchSubmissionStatus, queuePublicSubmissions } from '../../services/search-submissions.ts';
+import { searchConfiguration, searchEngines, searchSubmissionStatus, queuePublicSubmissions, type SearchEngine } from '../../services/search-submissions.ts';
 import { createSkinConfigs } from '@pigeon-skin/shared/skin-config';
 import { readPublic } from '../../services/settings.ts';
 
@@ -39,7 +39,7 @@ integrationRoutes.post('/admin/texture-sanitizer/start', async c => {
   return c.json(result, 202);
 });
 
-integrationRoutes.get('/admin/search-submissions', async (c) => {
+integrationRoutes.get('/admin/search-submissions/summary', async (c) => {
   currentAdmin(c);
   return c.json(await searchSubmissionStatus(c.env));
 });
@@ -47,10 +47,12 @@ integrationRoutes.get('/admin/search-submissions', async (c) => {
 integrationRoutes.post('/admin/search-submissions', async (c) => {
   const actor = currentAdmin(c);
   if (actor.role !== 'super_admin') throw fail.forbidden();
+  const engine = c.req.query('engine') as SearchEngine | undefined;
+  if (engine !== undefined && !searchEngines.includes(engine)) throw fail.invalid();
   const { root, values } = await searchConfiguration(c.env);
-  if (!root || !['google', 'bing', 'baidu'].some(engine => values[`search_${engine}_enabled`] === 'true')) throw fail.invalid();
-  const queued = await queuePublicSubmissions(c.env);
-  await audit(c.env, { actorId: actor.id, action: 'admin.search.submit', detail: `queued:${queued}` });
+  if (!root || !(engine ? [engine] : searchEngines).some(id => values[`search_${id}_enabled`] === 'true')) throw fail.invalid();
+  const queued = await queuePublicSubmissions(c.env, engine);
+  await audit(c.env, { actorId: actor.id, action: 'admin.search.submit', detail: engine ? `${engine}:queued:${queued}` : `queued:${queued}` });
   return c.json({ queued }, 202);
 });
 

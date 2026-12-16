@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { adminApi, type AiJobItem, type SearchSubmissionRecord, type TaskRunItem, type TextureFlagItem } from '@/api';
+import { adminApi, type AiJobItem, type SearchSubmissionEngine, type SearchSubmissionRecord, type SearchSubmissionStatus, type TaskRunItem, type TextureFlagItem } from '@/api';
+import { apiErrorMessage } from '@/lib/api-error';
 import { useI18n } from '@/stores/i18n';
 import { confirmAction } from '@/stores/dialog';
+import { useSessionStore } from '@/stores/session';
 
 const i18n = useI18n();
+const session = useSessionStore();
 
 const tab = ref<'ai' | 'flags' | 'search' | 'runs'>('ai');
 const loading = ref(true);
@@ -30,8 +33,9 @@ const flagTotalPages = ref(1);
 // 搜索提交
 const submissions = ref<SearchSubmissionRecord[]>([]);
 const subPage = ref(1);
-const subTotal = ref(0);
 const subTotalPages = ref(1);
+const submissionStatus = ref<SearchSubmissionStatus | null>(null);
+const submissionBusy = ref(false);
 
 // 定时任务
 const runs = ref<TaskRunItem[]>([]);
@@ -50,6 +54,10 @@ const tabHasData = computed(() =>
 const JOB_KINDS = ['translate_texture', 'moderate_texture_name', 'moderate_texture_description', 'translate_notification'] as const;
 const JOB_STATUSES = ['pending', 'processing', 'done', 'failed', 'cancelled'] as const;
 const ENGINES = ['google', 'bing', 'baidu'] as const;
+const ENGINE_NAMES = { google: 'Google', bing: 'Bing', baidu: 'Baidu' } as const;
+const enabledSubmissionEngines = computed(() => submissionStatus.value?.root
+  ? ENGINES.filter(engine => submissionStatus.value?.enabled[engine])
+  : []);
 
 async function loadJobs() {
   const [data, quota] = await Promise.all([
@@ -81,8 +89,11 @@ async function loadFlags() {
 async function loadSubmissions() {
   const data = await adminApi.searchSubmissionRecords(subPage.value);
   submissions.value = data.items;
-  subTotal.value = data.total;
   subTotalPages.value = data.totalPages;
+}
+
+async function loadSubmissionStatus() {
+  submissionStatus.value = await adminApi.searchSubmissions();
 }
 
 async function loadRuns() {
@@ -97,7 +108,7 @@ async function load() {
   try {
     if (tab.value === 'ai') await loadJobs();
     else if (tab.value === 'flags') await loadFlags();
-    else if (tab.value === 'search') await loadSubmissions();
+    else if (tab.value === 'search') await Promise.all([loadSubmissions(), loadSubmissionStatus()]);
     else await loadRuns();
   } catch {
     errMsg.value = i18n.t('common.internal_error');
@@ -149,11 +160,22 @@ async function clearFlag(id: number, field: 'name' | 'description') {
   } catch { errMsg.value = i18n.t('common.internal_error'); }
 }
 
-async function retrySubmissions(engine: string) {
+async function changeSubmissions(engine: SearchSubmissionEngine, action: 'queue' | 'retry') {
+  if (submissionBusy.value) return;
+  submissionBusy.value = true;
+  errMsg.value = '';
+  notice.value = '';
   try {
-    await adminApi.retrySearchSubmissions(engine);
-    await loadSubmissions();
-  } catch { errMsg.value = i18n.t('common.internal_error'); }
+    const count = action === 'queue'
+      ? (await adminApi.submitPublicTextures(engine)).queued
+      : (await adminApi.retrySearchSubmissions(engine)).reset;
+    if (tab.value !== 'search') return;
+    const key = action === 'queue' ? (count ? 'queued' : 'queue_empty') : (count ? 'retried' : 'retry_empty');
+    notice.value = i18n.t(`integration.search.${key}`, count ? { count: i18n.n(count) } : undefined);
+    await Promise.all([loadSubmissions(), loadSubmissionStatus()]);
+  } catch (error) {
+    if (tab.value === 'search') errMsg.value = apiErrorMessage(error);
+  } finally { submissionBusy.value = false; }
 }
 
 function jobKindLabel(kind: string): string {
@@ -301,14 +323,21 @@ onMounted(load);
                 <td class="text-muted">{{ s.textureId }}</td>
                 <td>{{ statusLabel(s.status === 'submitted' ? 'submitted' : s.status) }}</td>
                 <td>{{ s.attempts }}</td>
-                <td class="max-w-64 truncate" :title="s.lastError">{{ s.lastError || '—' }}</td>
+                <td class="max-w-64 truncate" :title="s.error ?? undefined">{{ s.error || '—' }}</td>
               </tr>
               <tr v-if="submissions.length === 0"><td colspan="5" class="text-center text-muted py-6">{{ i18n.t('common.none') }}</td></tr>
             </tbody>
           </table>
         </div>
         <div class="flex flex-wrap gap-2">
-          <AppButton v-for="e in ENGINES" :key="e" class="btn-sm" @click="retrySubmissions(e)">{{ i18n.t('admin.task_retry') }} {{ e.toUpperCase() }}</AppButton>
+          <template v-if="session.user.value?.role === 'super_admin'">
+            <AppButton v-for="e in enabledSubmissionEngines" :key="`queue-${e}`" class="btn-sm" :disabled="submissionBusy" @click="changeSubmissions(e, 'queue')">
+              {{ i18n.t('integration.search.queue_engine', { engine: ENGINE_NAMES[e] }) }}
+            </AppButton>
+          </template>
+          <AppButton v-for="e in ENGINES" :key="`retry-${e}`" class="btn-sm" :disabled="submissionBusy" @click="changeSubmissions(e, 'retry')">
+            {{ i18n.t('admin.task_retry') }} {{ ENGINE_NAMES[e] }}
+          </AppButton>
         </div>
         <AppPagination v-model="subPage" :total-pages="subTotalPages" :busy="loading" />
       </template>

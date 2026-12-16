@@ -5,7 +5,8 @@ import { readSettingsSnapshot } from '../core/settings-snapshot.ts';
 
 type Env = { DB: Bindings['DB']; APP_URL?: string; SEARCH_SUBMISSIONS?: Pick<NonNullable<Bindings['SEARCH_SUBMISSIONS']>, 'sendBatch'> };
 export const searchEngines = ['google', 'bing', 'baidu'] as const;
-type Engine = typeof searchEngines[number];
+export type SearchEngine = typeof searchEngines[number];
+type Engine = SearchEngine;
 export type SearchQueueMessage = { engine: Engine };
 type Job = { engine: Engine; texture_id: number; revision: string; attempts: number };
 
@@ -92,11 +93,22 @@ export async function queueTextureSubmissions(env: Env, ids: readonly number[]):
   }
 }
 
-export async function queuePublicSubmissions(env: Env): Promise<number> {
+export async function queuePublicSubmissions(env: Env, onlyEngine?: SearchEngine): Promise<number> {
   const { values } = await searchConfiguration(env);
   let count = 0;
-  for (const engine of searchEngines) {
+  for (const engine of onlyEngine ? [onlyEngine] : searchEngines) {
     if (!enabled(values, engine)) continue;
+    if (onlyEngine) {
+      const now = Date.now();
+      const insert = 'INSERT OR IGNORE INTO search_submissions (engine, texture_id, revision, next_at, updated_at)';
+      const result = engine === 'google'
+        ? await env.DB.prepare(`${insert} VALUES ('google', 0, ?, ?, ?)`).bind(crypto.randomUUID(), now, now).run()
+        : await env.DB.prepare(`${insert}
+            SELECT ?, id, ${randomId32()}, ?, ? FROM textures WHERE visibility = 'public'`)
+          .bind(engine, now, now).run();
+      count += result.meta.changes ?? 0;
+      continue;
+    }
     if (engine === 'google') { await upsert(env, engine, 0); count++; continue; }
     const now = Date.now();
     const result = await env.DB.prepare(`INSERT INTO search_submissions (engine, texture_id, revision, next_at, updated_at)
@@ -238,10 +250,13 @@ export async function searchSubmissionStatus(env: Env) {
   return { root, queueConfigured: !!env.SEARCH_SUBMISSIONS, sitemapUrl: root ? `${root}/sitemap.xml` : '', enabled: Object.fromEntries(searchEngines.map(engine => [engine, enabled(values, engine)])), counts: counts.results, recent: recent.results };
 }
 
-/** 管理员重试：把某引擎的 failed/submitted 记录重置回 pending 立即到期。 */
+/** 管理员重试：把指定引擎的失败记录重置回 pending 并立即到期。 */
 export async function resetSearchSubmissions(env: Env, engine: Engine): Promise<number> {
+  const now = Date.now();
   const result = await env.DB.prepare(
-    "UPDATE search_submissions SET status = 'pending', next_at = ?, attempts = 0 WHERE engine = ? AND status != 'pending'",
-  ).bind(Date.now(), engine).run();
+    `UPDATE search_submissions SET status = 'pending', next_at = ?, attempts = 0, updated_at = ?
+     WHERE engine = ? AND status = 'failed'
+       AND ((engine = 'google' AND texture_id = 0) OR texture_id IN (SELECT id FROM textures WHERE visibility = 'public'))`,
+  ).bind(now, now, engine).run();
   return result.meta.changes ?? 0;
 }
