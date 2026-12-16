@@ -23,9 +23,9 @@ import AppSelect from '@/components/ui/AppSelect.vue';
 import AppDialog from '@/components/ui/AppDialog.vue';
 import AppForm from '@/components/ui/AppForm.vue';
 import AppIcon from '@/components/ui/AppIcon.vue';
-import AppSkeleton from '@/components/ui/AppSkeleton.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import PageHeader from '@/components/ui/PageHeader.vue';
+import PlayerWorkspaceSkeleton from '@/components/player/PlayerWorkspaceSkeleton.vue';
 import SearchExpressionField from '@/components/search/SearchExpressionField.vue';
 import { useSearchExpression } from '@/lib/search-expression';
 import { matchSearch, searchSchema } from '@pigeon-skin/shared/search';
@@ -408,6 +408,7 @@ watch(currentId, () => {
 // 全量渲染会把面板撑到数千像素且拖慢滚动。方案：面板定高 + 按行窗口化，
 // 只渲染可见行及其上下各一行的卡片。卡片结构定高，行高恒定。
 
+const PREVIEW_HEIGHT_PX = 360;
 const LIST_HEIGHT_PX = 580;
 
 /** 卡片总高：标签行 26 + 预览 144(h-36) + 名称区 ~54 + 边框 2 ≈ 226，gap 12 */
@@ -506,7 +507,13 @@ onMounted(() => {
   </Transition>
 
   <!-- 加载状态：仅在还没有角色数据时用骨架屏占位；保存/改名等操作后的刷新保留原界面 -->
-  <AppSkeleton v-if="loading && !players.length" variant="list" :count="3" />
+  <PlayerWorkspaceSkeleton
+    v-if="loading && !players.length"
+    :preview-height="PREVIEW_HEIGHT_PX"
+    :list-height="LIST_HEIGHT_PX"
+    :card-height="CARD_EST_HEIGHT"
+    :label="i18n.t('common.loading')"
+  />
 
   <!-- 空角色状态 -->
   <EmptyState
@@ -651,7 +658,7 @@ onMounted(() => {
             :cape-url="previewCapeSource"
             :slim="previewSkinModel === 'slim'"
             :name="current.name"
-            :height="360"
+            :height="PREVIEW_HEIGHT_PX"
           />
         </div>
       </section>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { mount, flushPromises } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const listClosetMock = vi.fn();
 const removeClosetMock = vi.fn();
@@ -13,6 +13,7 @@ vi.mock('@/api', () => ({
   },
   meApi: { setAvatar: (...args: unknown[]) => setAvatarMock(...args) },
   textureUrl: (hash: string) => `/textures/${hash}.png`,
+  previewUrl: (hash: string, texture: ClosetEntry) => `/preview/${hash}?kind=${texture.kind}&model=${texture.model}`,
   ApiError: class ApiError extends Error {
     status = 0;
     body: unknown = undefined;
@@ -33,14 +34,6 @@ vi.mock('@/stores/i18n', () => ({
     n: (value: number) => String(value),
     d: (value: unknown) => String(value),
   }),
-}));
-
-vi.mock('@/components/texture/SkinPreview.vue', () => ({
-  default: {
-    name: 'SkinPreview',
-    props: ['skinUrl', 'slim', 'cape', 'alt'],
-    template: '<div class="stub-skin-preview" />',
-  },
 }));
 
 vi.mock('@/components/texture/TexturePreviewer.vue', () => ({
@@ -84,9 +77,11 @@ function entry(textureId: number): ClosetEntry {
 
 /** 捕获 IntersectionObserver 回调，用于手动触发「滚动到底追加分页」 */
 let observe: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null;
+let observeImage: ((entries: Array<{ target: Element; isIntersecting: boolean }>) => void) | null = null;
 class StubIntersectionObserver {
-  constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
-    observe = callback;
+  constructor(callback: IntersectionObserverCallback, { rootMargin }: IntersectionObserverInit = {}) {
+    if (rootMargin === '240px') observeImage = entries => callback(entries as IntersectionObserverEntry[], this as unknown as IntersectionObserver);
+    else observe = entries => callback(entries as IntersectionObserverEntry[], this as unknown as IntersectionObserver);
   }
   observe() {}
   unobserve() {}
@@ -94,8 +89,10 @@ class StubIntersectionObserver {
 }
 vi.stubGlobal('IntersectionObserver', StubIntersectionObserver);
 
+const mounted: Array<ReturnType<typeof mount>> = [];
+
 function mountCloset() {
-  return mount(ClosetIndex, {
+  const wrapper = mount(ClosetIndex, {
     global: {
       stubs: {
         PageHeader: { template: '<header><slot name="meta" /><slot /></header>' },
@@ -107,7 +104,6 @@ function mountCloset() {
         AppSelect: { props: ['modelValue', 'options'], template: '<select />' },
         AppSkeleton: { template: '<div class="app-skeleton" />' },
         EmptyState: { props: ['title'], template: '<div class="empty-state">{{ title }}</div>' },
-        SkinPreview: { props: ['skinUrl', 'slim', 'cape', 'alt'], template: '<div class="stub-skin-preview" />' },
         ApplyTextureDialog: { template: '<div />' },
         TexturePreviewer: { template: '<div />' },
         SearchExpressionField: {
@@ -119,6 +115,8 @@ function mountCloset() {
       },
     },
   });
+  mounted.push(wrapper);
+  return wrapper;
 }
 
 function deleteButton(wrapper: ReturnType<typeof mountCloset>) {
@@ -144,8 +142,10 @@ describe('ClosetIndex (views/closet/Index.vue)', () => {
     vi.clearAllMocks();
     listClosetMock.mockReset();
     observe = null;
+    observeImage = null;
     listClosetMock.mockResolvedValue({ items: [entry(1), entry(2)], hasMore: false, page: 1 });
   });
+  afterEach(() => mounted.splice(0).forEach(wrapper => wrapper.unmount()));
 
   it('shows the skeleton only for the first load', async () => {
     const wrapper = mountCloset();
@@ -155,6 +155,35 @@ describe('ClosetIndex (views/closet/Index.vue)', () => {
 
     expect(wrapper.find('.app-skeleton').exists()).toBe(false);
     expect(cards(wrapper)).toBe(2);
+  });
+
+  it('staggers newly appended cards without replacing existing cards', async () => {
+    listClosetMock.mockResolvedValueOnce({ items: Array.from({ length: 24 }, (_, i) => entry(i + 1)), hasMore: true, page: 1 });
+    listClosetMock.mockResolvedValueOnce({ items: [entry(25), entry(26)], hasMore: false, page: 2 });
+    const wrapper = mountCloset();
+    await flushPromises();
+    const all = () => wrapper.findAll<HTMLElement>('.texture-card');
+    const first = all()[0]!.element;
+    expect(all().map(card => card.element.style.getPropertyValue('--texture-card-index'))).toEqual(Array.from({ length: 24 }, (_, i) => String(i)));
+    observe!([{ isIntersecting: true }]);
+    await flushPromises();
+    expect(all()[0]!.element).toBe(first);
+    expect(all().slice(24).map(card => card.element.style.getPropertyValue('--texture-card-index'))).toEqual(['0', '1']);
+  });
+
+  it('displays per-thumbnail loading and settles success and failure independently', async () => {
+    const wrapper = mountCloset();
+    await flushPromises();
+    const imgs = wrapper.findAll('img');
+    expect(imgs[0]!.attributes('src')).toBe('/preview/hash_1?kind=skin&model=default');
+    expect(imgs.map(img => img.attributes('data-media-state'))).toEqual(['idle', 'idle']);
+    observeImage!([{ target: imgs[0]!.element, isIntersecting: true }, { target: imgs[1]!.element, isIntersecting: true }]);
+    await flushPromises();
+    expect(imgs.map(img => img.attributes('data-media-state'))).toEqual(['loading', 'loading']);
+    expect(wrapper.findAll('.texture-preview-loading')).toHaveLength(2);
+    await imgs[0]!.trigger('load');
+    await imgs[1]!.trigger('error');
+    expect(imgs.map(img => img.attributes('data-media-state'))).toEqual(['ready', 'error']);
   });
 
   it('keeps the grid rendered while reloading after removing an item', async () => {

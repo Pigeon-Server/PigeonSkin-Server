@@ -333,14 +333,14 @@ describe('Skinlib Index View', () => {
     const wrapper = mountIndex();
     await settle();
     const first = wrapper.get('[data-id="1"]').element;
-    const delay = (id: number) => wrapper.get<HTMLElement>(`[data-id="${id}"]`).element.style.getPropertyValue('--skinlib-card-delay');
-    const expectedDelays = Array.from({ length: 24 }, (_, index) => `${index * 72}ms`);
-    expect(Array.from({ length: 24 }, (_, index) => delay(index + 1))).toEqual(expectedDelays);
+    const stagger = (id: number) => wrapper.get<HTMLElement>(`[data-id="${id}"]`).element.style.getPropertyValue('--texture-card-index');
+    const expectedStagger = Array.from({ length: 24 }, (_, index) => String(index));
+    expect(Array.from({ length: 24 }, (_, index) => stagger(index + 1))).toEqual(expectedStagger);
 
     FakeIntersectionObserver.instances[0]!.emit();
     await settle();
     expect(wrapper.get('[data-id="1"]').element).toBe(first);
-    expect(Array.from({ length: 24 }, (_, index) => delay(index + 25))).toEqual(expectedDelays);
+    expect(Array.from({ length: 24 }, (_, index) => stagger(index + 25))).toEqual(expectedStagger);
     wrapper.unmount();
   });
 

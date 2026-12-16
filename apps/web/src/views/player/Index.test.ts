@@ -6,7 +6,7 @@ vi.mock('@/components/texture/TexturePreviewer.vue', () => ({
   default: {
     name: 'TexturePreviewer',
     props: ['skinUrl', 'capeUrl', 'slim', 'name', 'height'],
-    template: '<div class="stub-texture-previewer" :data-skin="skinUrl" :data-cape="capeUrl" :data-slim="slim" :data-name="name"></div>',
+    template: '<div class="stub-texture-previewer" :data-skin="skinUrl" :data-cape="capeUrl" :data-slim="slim" :data-name="name" :data-height="height"></div>',
   },
 }));
 
@@ -241,7 +241,7 @@ describe('PlayerIndex (views/player/Index.vue)', () => {
         stubs: {
           TexturePreviewer: {
             props: ['skinUrl', 'capeUrl', 'slim', 'name', 'height'],
-            template: '<div class="stub-texture-previewer" :data-skin="skinUrl" :data-cape="capeUrl" :data-slim="slim" :data-name="name"></div>',
+            template: '<div class="stub-texture-previewer" :data-skin="skinUrl" :data-cape="capeUrl" :data-slim="slim" :data-name="name" :data-height="height"></div>',
           },
           SkinPreview: {
             props: ['skinUrl', 'slim', 'cape', 'alt'],
@@ -255,14 +255,41 @@ describe('PlayerIndex (views/player/Index.vue)', () => {
             props: ['to'],
             template: '<a :href="to"><slot /></a>',
           },
-          AppSkeleton: {
-            props: ['variant', 'count', 'columns'],
-            template: '<div class="app-skeleton" />',
-          },
         },
       },
     });
   }
+
+  it('reserves the selector, preview and material grid layout while data loads', async () => {
+    let finishMaterials!: (value: unknown) => void;
+    listTexturesMock.mockImplementationOnce(
+      () => new Promise((resolve) => { finishMaterials = resolve; }),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+
+    const skeleton = wrapper.get('.player-workspace-skeleton');
+    expect(skeleton.attributes('role')).toBe('status');
+    expect(skeleton.attributes('aria-label')).toBe('common.loading');
+    expect(skeleton.classes()).toContain('lg:grid-cols-12');
+    expect(skeleton.get('[class*="lg:col-span-5"]').find('.player-preview-skeleton').exists()).toBe(true);
+    expect(skeleton.get('[class*="lg:col-span-7"]').findAll('.player-material-skeleton-card')).toHaveLength(12);
+    expect(skeleton.find('button').exists()).toBe(false);
+    const previewHeight = skeleton.get<HTMLDivElement>('.player-preview-skeleton').element.style.height;
+    const materialHeight = skeleton.get<HTMLDivElement>('.player-material-skeleton-window').element.style.height;
+    const cardHeight = skeleton.get<HTMLDivElement>('.player-material-skeleton-card').element.style.height;
+    expect(wrapper.find('.stub-texture-previewer').exists()).toBe(false);
+
+    finishMaterials({ items: [...mockOfficials], total: 1 });
+    await flushPromises();
+
+    expect(wrapper.find('.player-workspace-skeleton').exists()).toBe(false);
+    expect(wrapper.get('div[aria-busy="false"]').classes()).toContain('lg:grid-cols-12');
+    expect(`${wrapper.get('.stub-texture-previewer').attributes('data-height')}px`).toBe(previewHeight);
+    const materials = wrapper.get<HTMLDivElement>('[class*="lg:col-span-7"] .overflow-y-auto');
+    expect(materials.element.style.height).toBe(materialHeight);
+    expect(materials.get<HTMLButtonElement>('button.group').element.style.height).toBe(cardHeight);
+  });
 
   it('renders players list and selects first player by default', async () => {
     const wrapper = mountView();
@@ -329,14 +356,14 @@ describe('PlayerIndex (views/player/Index.vue)', () => {
     await flushPromises();
 
     // 刷新期间不能回退到整页骨架屏，工作区与 3D 预览都要保持挂载
-    expect(wrapper.find('.app-skeleton').exists()).toBe(false);
+    expect(wrapper.find('.player-workspace-skeleton').exists()).toBe(false);
     expect(wrapper.find('.stub-texture-previewer').exists()).toBe(true);
     expect(wrapper.text()).toContain('操作成功');
 
     pending.forEach((resolve) => resolve({ items: [...mockPlayers] }));
     await flushPromises();
 
-    expect(wrapper.find('.app-skeleton').exists()).toBe(false);
+    expect(wrapper.find('.player-workspace-skeleton').exists()).toBe(false);
     expect(wrapper.find('.stub-texture-previewer').exists()).toBe(true);
   });
 
