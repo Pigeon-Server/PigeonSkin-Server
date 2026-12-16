@@ -437,7 +437,7 @@ watch(photoOpen, open => {
 });
 
 onMounted(() => { void build(); });
-watch(() => [props.model.url, props.width, props.height], () => { void build(); }, { flush: 'post' });
+watch([() => props.model.url, () => props.model.version, () => props.width, () => props.height], () => { void build(); }, { flush: 'post' });
 document.addEventListener('visibilitychange', visibility);
 reducedMotion.addEventListener('change', visibility);
 onBeforeUnmount(() => {
